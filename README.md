@@ -7,7 +7,7 @@ ArynX is a testnet decentralized exchange project. The application starts with f
 | 0. Environment | Foundry, Bun, Node, pnpm, Git, and the Docker daemon are available. Optional Slither is absent. |
 | 1. Foundation | Build, contract tests, and the Anvil wallet gate passed. |
 | 2. V2 factory and pair | Deterministic factory, LP shares, swaps, fees, and TWAP. All 20 contract tests pass. |
-| 3. Router and swaps | All 31 Foundry tests pass, including two suites of 512 fuzz cases. Factory and router deployed on Anvil. |
+| 3. Router and swaps | All 31 Foundry tests pass, including two fuzz tests at 512 runs each. Factory and router deployed on Anvil. |
 | 4. Liquidity accounting and invariants | 33 tests passed. Stateful LP checks completed 32,768 calls with zero reverts. |
 | 5. Core frontend | Live V2 screens and shared math. Swap, deposit, and withdrawal verified on Anvil. |
 | 6. Indexer and protocol analytics | PostgreSQL replay and reorg recovery passed. Indexed charts, trades, and live updates verified on Anvil. |
@@ -53,6 +53,7 @@ To open the swap terminal and pool explorer, [seed the V2 markets on Anvil](docs
 - [Architecture](docs/architecture.md) explains components, signing, indexing and reorgs, and where each kind of data comes from.
 - [Architecture decisions](docs/decisions.md) explains the choices behind Bun, pnpm, Foundry, and the Phase 1 design.
 - [Phase 1 runbook](docs/phase-1.md) contains local setup, configuration, and verification evidence.
+- The [Phase 2](docs/phase-2.md), [Phase 3](docs/phase-3.md), and [Phase 4](docs/phase-4.md) runbooks cover the factory, router, and Foundry verification gates.
 - [Phase 5 runbook](docs/phase-5.md) covers deployment export, V2 market seeding, and the browser wallet flow.
 - [Indexer runbook](docs/phase-6.md) and [REST API](docs/api.md) describe local analytics setup, recovery, and query formats.
 - [AMM math](docs/amm-math.md) explains V2 pricing, liquidity shares, and the time-weighted price.
