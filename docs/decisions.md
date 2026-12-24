@@ -21,3 +21,13 @@ Solidity is pinned to 0.8.28 and the EVM target to Cancun. Compiler artifacts ar
 ### Use a custom indexer in Phase 6
 
 A viem worker can read the same logs on Anvil and Base Sepolia through standard RPC. PostgreSQL supports atomic writes of event batches and cursors and can serve aggregated historical queries. The project takes on responsibility for polling, rate limits, chain reorganizations, and DB schema migrations. Phase 1 adds the Compose service and package boundaries. The worker and tables are planned for Phase 6.
+
+## Phase 2
+
+### Keep settlement in a small, deterministic pair contract
+
+The factory sorts token addresses and uses the sorted pair as the CREATE2 salt. A pair holds its own balances and verifies the invariant after token transfers. The router will compose transfers and pair calls in a single transaction. Anyone can call `skim` to collect excess balances, so a standalone transfer to a pair should be treated as a donation. [Uniswap V2 pool design](https://developers.uniswap.org/docs/protocols/v2/concepts/pools)
+
+### Use a fixed trade fee and opt-in protocol fee
+
+Swaps pay 30 basis points into pool balances. The factory starts with protocol fees disabled. The fee setter can set a recipient to collect a share of liquidity growth and can hand its role to a successor who explicitly accepts. The pair mints any protocol shares at the next mint or burn and uses an OpenZeppelin reentrancy guard for state-changing pool operations. `SafeERC20` accepts legacy tokens whose transfer functions have no return value. [V2 fee design](https://developers.uniswap.org/docs/get-started/concepts/fees), [OpenZeppelin SafeERC20](https://docs.openzeppelin.com/contracts/5.x/api/token/erc20#SafeERC20)

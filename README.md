@@ -6,7 +6,7 @@ ArynX is a testnet decentralized exchange project. The application starts with f
 | --- | --- |
 | 0. Environment | Foundry, Bun, Node, pnpm, Git, and the Docker daemon are available. Optional Slither is absent. |
 | 1. Foundation | Build, contract tests, and the Anvil wallet gate passed. |
-| 2. V2 factory and pair | Planned |
+| 2. V2 factory and pair | Deterministic factory, LP shares, swaps, fees, and TWAP. All 20 contract tests pass. |
 | 3. Router and swaps | Planned |
 | 4. Liquidity accounting and invariants | Planned |
 | 5. Core frontend | Planned |
@@ -51,3 +51,4 @@ Set `NEXT_PUBLIC_ANVIL_FAUCET_ADDRESS` in `apps/web/.env.local` to the deployed 
 - [Architecture](docs/architecture.md) explains components, signing, indexing and reorgs, and where each kind of data comes from.
 - [Architecture decisions](docs/decisions.md) explains the choices behind Bun, pnpm, Foundry, and the Phase 1 design.
 - [Phase 1 runbook](docs/phase-1.md) contains local setup, configuration, and verification evidence.
+- [AMM math](docs/amm-math.md) explains V2 pricing, liquidity shares, and the time-weighted price.

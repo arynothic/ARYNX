@@ -52,12 +52,14 @@ contract TestFaucet {
         if (amount == 0) revert UnsupportedToken(token);
 
         uint256 availableAt = nextClaimAt[token][msg.sender];
+        // The testnet cooldown uses elapsed chain time.
+        // forge-lint: disable-next-line(block-timestamp)
         if (block.timestamp < availableAt) revert ClaimOnCooldown(availableAt);
 
         uint256 next = block.timestamp + COOLDOWN;
         nextClaimAt[token][msg.sender] = next;
-        TestERC20(token).mint(msg.sender, amount);
         emit Claimed(msg.sender, token, amount, next);
+        TestERC20(token).mint(msg.sender, amount);
     }
 
     function _deploy(string memory name, string memory symbol, uint8 decimals, uint256 amount, address seedRecipient)

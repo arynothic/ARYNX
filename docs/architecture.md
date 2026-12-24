@@ -44,9 +44,9 @@ An ERC-20 stores whole units. For `tUSDC` with six decimals, the balance `125000
 
 An ABI describes a contract's callable functions, errors, and event fields. Foundry writes it alongside the compiled bytecode. Generating TypeScript from that artifact gives viem the precise argument and return types and lets a UI error handler recognize custom Solidity errors.
 
-## Planned exchange and analytics
+## Exchange and analytics
 
-The remaining phases add two independent exchange engines and an analytics reader. The first engine is a V2 constant-product AMM. The concentrated-liquidity engine comes after the Core gates and will hold its own pools and positions.
+The V2 constant-product AMM starts with factory and pair contracts. Later phases add a router, a frontend for the exchange, and an analytics reader. The concentrated-liquidity engine comes after the Core gates and will hold its own pools and positions.
 
 ```mermaid
 flowchart LR
@@ -62,7 +62,7 @@ flowchart LR
 
 ### On-chain execution
 
-The V2 factory creates one pair per token combination and keeps a registry. A pair holds the reserves and enforces the fee-adjusted constant-product invariant on each swap. The router computes routes and checks the user's minimum output or maximum input, as well as the deadline. Liquidity providers receive fungible shares proportional to their stake.
+The V2 factory creates one pair per token combination and keeps a registry. A pair holds the reserves and enforces the fee-adjusted constant-product invariant on each swap. Liquidity providers receive fungible shares proportional to their stake. The Phase 3 router will compute routes and enforce the user's slippage limits and deadline. See the [AMM math guide](amm-math.md) for a worked swap and the liquidity formulas.
 
 A concentrated-liquidity pool will activate liquidity only across the selected range. Its ticks are boundaries where active liquidity changes, and its fixed-point price and fee accumulators support accurate accounting across those changes. The position manager represents each user position as an NFT because positions can have distinct ranges and balances.
 

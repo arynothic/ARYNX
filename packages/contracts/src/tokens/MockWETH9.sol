@@ -23,8 +23,8 @@ contract MockWETH9 is ERC20 {
 
     function withdraw(uint256 amount) external {
         _burn(msg.sender, amount);
+        emit Withdrawal(msg.sender, amount);
         (bool success,) = msg.sender.call{value: amount}("");
         if (!success) revert EtherTransferFailed();
-        emit Withdrawal(msg.sender, amount);
     }
 }

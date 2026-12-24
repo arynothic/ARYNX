@@ -18,6 +18,7 @@ contract TestERC20 is ERC20 {
         address seedRecipient,
         uint256 seedAmount
     ) ERC20(name_, symbol_) {
+        if (minter_ == address(0)) revert UnauthorizedMinter();
         _tokenDecimals = decimals_;
         minter = minter_;
         if (seedAmount != 0) _mint(seedRecipient, seedAmount);
