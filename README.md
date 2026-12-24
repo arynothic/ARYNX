@@ -9,12 +9,12 @@ ArynX is a testnet decentralized exchange project. The application starts with f
 | 2. V2 factory and pair | Deterministic factory, LP shares, swaps, fees, and TWAP. All 20 contract tests pass. |
 | 3. Router and swaps | All 31 Foundry tests pass, including two suites of 512 fuzz cases. Factory and router deployed on Anvil. |
 | 4. Liquidity accounting and invariants | 33 tests passed. Stateful LP checks completed 32,768 calls with zero reverts. |
-| 5. Core frontend | Planned |
+| 5. Core frontend | Live V2 screens and shared math. Swap, deposit, and withdrawal verified on Anvil. |
 | 6. Indexer and protocol analytics | Planned |
 | 7. Security review and testnet deployment | Planned |
 | 8. Concentrated liquidity, arbitrage monitoring, IL calculator | Planned |
 
-## Run the Phase 1 foundation
+## Run the local contracts and web app
 
 Use Node 22 or newer for pnpm, pnpm 9.15.9 for installs, Bun 1.4 or newer for the app, and the Ethereum [Foundry toolchain](https://getfoundry.sh/introduction/installation). The deployment commands use Anvil's accounts on your machine. Keep Anvil bound to loopback.
 
@@ -46,10 +46,13 @@ cp -n apps/web/.env.example apps/web/.env.local
 
 Set `NEXT_PUBLIC_ANVIL_FAUCET_ADDRESS` in `apps/web/.env.local` to the deployed `TestFaucet` address. Start the web app with `pnpm dev` and open [the faucet](http://localhost:3000/faucet). For the complete wallet walkthrough, including funding a wallet without importing a development key, see the [Phase 1 runbook](docs/phase-1.md). PostgreSQL is configured for the future indexer and isn’t needed to claim tokens.
 
+To open the swap terminal and pool explorer, [seed the V2 markets on Anvil](docs/phase-5.md). The seed sends liquidity deposits and swaps through the deployed contracts.
+
 ## Documentation
 
 - [Architecture](docs/architecture.md) explains components, signing, indexing and reorgs, and where each kind of data comes from.
 - [Architecture decisions](docs/decisions.md) explains the choices behind Bun, pnpm, Foundry, and the Phase 1 design.
 - [Phase 1 runbook](docs/phase-1.md) contains local setup, configuration, and verification evidence.
+- [Phase 5 runbook](docs/phase-5.md) covers deployment export, V2 market seeding, and the browser wallet flow.
 - [AMM math](docs/amm-math.md) explains V2 pricing, liquidity shares, and the time-weighted price.
 - [Foundry gas snapshot](packages/contracts/.gas-snapshot) records the Phase 4 test measurements.

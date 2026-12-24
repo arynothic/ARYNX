@@ -15,6 +15,21 @@ export function transactionError(error: unknown): string {
           return "This token is unavailable from the faucet.";
         case "UnsupportedChain":
           return "Switch to the configured test network to continue.";
+        case "Expired":
+          return "The deadline passed. Retry with a fresh quote.";
+        case "InsufficientOutput":
+        case "ExcessiveInput":
+        case "InsufficientAmountA":
+        case "InsufficientAmountB":
+          return "The pool price changed beyond your slippage limit. Refresh the quote and try again.";
+        case "InsufficientLiquidityMinted":
+        case "InsufficientLiquidityBurned":
+          return "The liquidity amount is too small. Increase the amount and try again.";
+        case "PairNotFound":
+        case "InsufficientReserves":
+          return "A pool on this route has insufficient liquidity.";
+        case "PairExists":
+          return "This token pair already has a pool.";
       }
     }
     return error.shortMessage;

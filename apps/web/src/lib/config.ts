@@ -17,10 +17,13 @@ const faucetAddresses = {
   84532: process.env.NEXT_PUBLIC_BASE_SEPOLIA_FAUCET_ADDRESS,
 } satisfies Record<ChainId, string | undefined>;
 
-function parseFaucetAddress(value: string | undefined): Address | undefined {
+function parseContractAddress(value: string | undefined, label: string): Address | undefined {
   if (!value) return undefined;
-  if (!isAddress(value) || value === zeroAddress) throw new Error(`Invalid faucet address for chain ${chain.id}`);
+  if (!isAddress(value) || value === zeroAddress) throw new Error(`Invalid ${label} address for chain ${chain.id}`);
   return getAddress(value);
 }
 
-export const faucetAddress = parseFaucetAddress(faucetAddresses[chain.id]);
+export const faucetAddress = parseContractAddress(faucetAddresses[chain.id], "faucet");
+export const factoryAddress = parseContractAddress(process.env.NEXT_PUBLIC_FACTORY_ADDRESS, "factory");
+export const routerAddress = parseContractAddress(process.env.NEXT_PUBLIC_ROUTER_ADDRESS, "router");
+export const factoryDeployBlock = BigInt(process.env.NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK || "0");

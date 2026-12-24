@@ -43,3 +43,13 @@ The router uses factory addresses and reads the reserves to quote each hop. It c
 ### Exercise complete withdrawal after stateful trading
 
 Foundry runs 256 sequences of 128 calls through a bounded handler with two funded providers. Unexpected handler reverts fail the run. The final withdrawal consolidates dust shares first so the test exercises settlement of the entire circulating supply. A separate lifecycle test verifies fees earned by trading and the optional protocol fee distribution. Regenerate the gas report from `packages/contracts` with `forge snapshot --root . --fuzz-seed 0x4152594e58`.
+
+## Phase 5
+
+### Read the trading state directly from the chain
+
+The swap form prices candidate routes from real pair reserves and verifies the selected quote with the router at the same block. Each query key includes its input amount, route, and block, and the form only enables execution for the current input. The browser uses `bigint` for amounts, including the allowance and slippage floor. The history view reads a recent RPC window until the indexer provides historical data.
+
+### Generate demo activity through the router
+
+Deploy the demo contracts with Foundry, then run `SeedDemo.s.sol` to fund six pools and send trades. The seed skips pools that already have liquidity when retried. The export script reads successful Foundry receipts to produce the configured addresses and factory block for that chain.

@@ -66,6 +66,10 @@ The V2 factory creates one pair per token combination and keeps a registry. A pa
 
 A concentrated-liquidity pool will activate liquidity only across the selected range. Its ticks are boundaries where active liquidity changes, and its fixed-point price and fee accumulators support accurate accounting across those changes. The position manager represents each user position as an NFT because positions can have distinct ranges and balances.
 
+### Live V2 screens
+
+The browser reads the V2 factory registry and pool state at one block. It compares routes up to three hops using shared integer math, then asks the deployed router for a quote on the selected path. Transaction forms ask the wallet to submit an approval when allowance is insufficient and wait for the on-chain receipt before refreshing balances. The local history view reads events directly from the chain's recent blocks.
+
 ### Historical data and chain changes
 
 The indexer will read logs in block ranges starting at a verified deployment block. It will store each event by chain, transaction hash, and log index, so retrying a batch doesn't count an event twice. The same database transaction will store the batch and advance the cursor, which is the worker's saved position after a restart.

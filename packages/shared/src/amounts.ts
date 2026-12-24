@@ -14,3 +14,10 @@ export function displayAmount(amount: bigint, decimals: number, maxFractionDigit
   const groupedWhole = `${negative ? "-" : ""}${integerFormatter.format(BigInt(whole))}`;
   return truncated ? `${groupedWhole}.${truncated}` : groupedWhole;
 }
+
+export function parseTokenAmount(value: string, decimals: number): bigint | undefined {
+  const match = /^(\d*)(?:\.(\d*))?$/.exec(value.trim());
+  if (!match || (!match[1] && !match[2]) || (match[2]?.length ?? 0) > decimals) return;
+  const amount = BigInt((match[1] || "0") + (match[2] ?? "").padEnd(decimals, "0"));
+  if (amount < 1n << 256n) return amount;
+}
