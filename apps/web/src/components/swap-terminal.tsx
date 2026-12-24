@@ -12,6 +12,7 @@ import { AmountPanel, MarketState, TokenPicker, TransactionStatus } from "@/comp
 import { PoolPriceChart } from "@/components/index-charts";
 import { bestRoute, findPool, useMarket, useWalletToken } from "@/hooks/market";
 import type { Asset } from "@/hooks/market";
+import { setPreference, usePreference } from "@/hooks/preferences";
 import { useTransaction } from "@/hooks/transaction";
 import { chain, factoryAddress, routerAddress } from "@/lib/config";
 
@@ -25,17 +26,10 @@ export function SwapTerminal({ from, to }: { from?: string; to?: string }) {
   const [tokenOut, setTokenOut] = useState<string | undefined>(to);
   const [amount, setAmount] = useState("");
   const [debouncedAmount, setDebouncedAmount] = useState("");
-  const [slippage, setSlippage] = useState("0.5");
-  const [deadline, setDeadline] = useState("10");
+  const slippage = usePreference("arynx-slippage", "0.5");
+  const deadline = usePreference("arynx-deadline", "10");
   const [approveMax, setApproveMax] = useState(false);
   const [impactAccepted, setImpactAccepted] = useState(false);
-
-  useEffect(() => {
-    const savedSlippage = localStorage.getItem("arynx-slippage");
-    const savedDeadline = localStorage.getItem("arynx-deadline");
-    if (savedSlippage) setSlippage(savedSlippage);
-    if (savedDeadline) setDeadline(savedDeadline);
-  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedAmount(amount), 200);
@@ -154,14 +148,14 @@ export function SwapTerminal({ from, to }: { from?: string; to?: string }) {
               <label htmlFor="slippage">Slippage tolerance (%)</label>
               <div className="preset-row">{["0.1", "0.5", "1.0"].map((preset) => <button
                 className="button button-secondary" type="button" key={preset} aria-pressed={slippage === preset}
-                onClick={() => { setSlippage(preset); localStorage.setItem("arynx-slippage", preset); }}>{preset}%</button>)}</div>
+                onClick={() => setPreference("arynx-slippage", preset)}>{preset}%</button>)}</div>
               <input id="slippage" className="control-input" inputMode="decimal" value={slippage}
-                onChange={(event) => { setSlippage(event.target.value); localStorage.setItem("arynx-slippage", event.target.value); }} />
+                onChange={(event) => setPreference("arynx-slippage", event.target.value)} />
               {validSlippage && slippageBps > 500n && <p className="warning-text">Slippage above 5% allows a substantially lower output.</p>}
               {!validSlippage && <p className="error-message">Enter a percentage from 0 to 100 with up to two decimal places.</p>}
               <label htmlFor="deadline">Deadline (minutes)</label>
               <input id="deadline" className="control-input" inputMode="numeric" value={deadline}
-                onChange={(event) => { setDeadline(event.target.value); localStorage.setItem("arynx-deadline", event.target.value); }} />
+                onChange={(event) => setPreference("arynx-deadline", event.target.value)} />
               {!validDeadline && <p className="error-message">Enter a deadline from 1 to 999 minutes.</p>}
             </div>
           </details></div>

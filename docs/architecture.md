@@ -25,8 +25,8 @@ flowchart LR
 | `apps/web` | Next.js serves the pages. wagmi connects components to the wallet and chain. RainbowKit supplies the wallet picker when a WalletConnect project ID is configured. The app offers injected wallet connections without that ID. |
 | `packages/contracts` | Foundry compiles, tests, and deploys the Solidity contracts. `TestFaucet` owns the minting permission for its test assets. `MockWETH9` wraps and redeems native ETH at a 1:1 rate. |
 | `packages/shared` | Shared chain configuration and precision-safe amount formatting. `pnpm contracts:sync` generates typed ABIs from compilations so the app can encode calls and decode results against the same interface as the contracts. |
-| `packages/db` | Workspace reserved for Drizzle schema and migrations. The root Docker Compose file configures the PostgreSQL service. |
-| `apps/indexer` | Workspace reserved for the chain reader and analytics API. Its runtime will be Bun. |
+| `packages/db` | Drizzle schema and migrations for the PostgreSQL service. |
+| `apps/indexer` | Bun worker that indexes V2 events and serves the analytics API. |
 
 ### What happens when someone claims a token?
 
@@ -72,11 +72,11 @@ The browser reads the V2 factory registry and pool state at one block. It compar
 
 ### Historical data and chain changes
 
-The indexer will read logs in block ranges starting at a verified deployment block. It will store each event by chain, transaction hash, and log index, so retrying a batch doesn't count an event twice. The same database transaction will store the batch and advance the cursor, which is the worker's saved position after a restart.
+The indexer reads logs in block ranges starting at a verified deployment block. It stores each event by chain, transaction hash, and log index, so retrying a batch doesn't count an event twice. The same database transaction stores the batch and advance the cursor, which is the worker's saved position after a restart.
 
-A chain reorganization can replace blocks that the worker previously saw. The worker will compare stored block hashes and parent hashes with the current chain. If a hash differs, it will find the last block both versions share, remove records derived from subsequent blocks, and rebuild rollups from the replacement history. Confirmations reduce the chance of processing a block that gets replaced and introduce a small delay that the health endpoint will expose.
+A chain reorganization can replace blocks that the worker previously saw. The worker compares stored block hashes and parent hashes with the current chain. If a hash differs, it finds the last block both versions share, remove records derived from subsequent blocks, and rebuild rollups from the replacement history. Confirmations reduce the chance of processing a block that gets replaced and introduce a small delay that the health endpoint will expose.
 
-Analytics will only reflect indexed activity. The worker will calculate testnet USD prices from pools anchored to the designated test USD token, retain unavailable prices as missing data, and report the block used for the calculation. REST supports historical queries, and server-sent events let the browser refresh on new activity. The browser can poll during a stream outage. The arbitrage monitor will evaluate quotes read-only, including swap fees, impact, and estimated gas. The API and worker will have no wallet keys or authority to execute trades.
+Analytics reflect indexed activity. The worker calculates testnet USD prices from pools anchored to the designated test USD token, retain unavailable prices as missing data, and report the block used for the calculation. REST supports historical queries, and server-sent events let the browser refresh on new activity. The browser can poll during a stream outage. The arbitrage monitor will evaluate quotes read-only, including swap fees, impact, and estimated gas. The API and worker will have no wallet keys or authority to execute trades.
 
 ### Trust and recovery
 

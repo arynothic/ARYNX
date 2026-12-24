@@ -31,16 +31,19 @@ function deployed(name: string) {
     throw new Error(`Missing successful deployment receipt for ${name}.`);
   }
 
-  return { address: getAddress(transaction.contractAddress), block: BigInt(receipt.blockNumber) };
+  return { address: getAddress(transaction.contractAddress), block: BigInt(receipt.blockNumber), args: transaction.arguments };
 }
 
 const factory = deployed("ArynXFactory");
+const router = deployed("ArynXRouter");
+const weth: unknown = Array.isArray(router.args) ? router.args[1] : undefined;
+if (typeof weth !== "string" || !isAddress(weth)) throw new Error("The router deployment has no wrapped ETH address.");
 const entry: Deployment = {
   chainId: requestedChain === "31337" ? 31337 : 84532,
   faucet: deployed("TestFaucet").address,
-  weth: deployed("MockWETH9").address,
+  weth: getAddress(weth),
   factory: factory.address,
-  router: deployed("ArynXRouter").address,
+  router: router.address,
   factoryBlock: factory.block,
 };
 

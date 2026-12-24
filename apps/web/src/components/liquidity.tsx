@@ -9,12 +9,13 @@ import { usePublicClient, useWriteContract } from "wagmi";
 import { AmountPanel, MarketState, TokenPicker, TransactionStatus } from "@/components/trading-controls";
 import { findPool, useMarket, useWalletToken } from "@/hooks/market";
 import type { Asset } from "@/hooks/market";
+import { getPreference } from "@/hooks/preferences";
 import { useTransaction } from "@/hooks/transaction";
 import { chain, factoryAddress, routerAddress } from "@/lib/config";
 
 export function walletPreferences() {
-  const slippage = parseTokenAmount(localStorage.getItem("arynx-slippage") || "0.5", 2);
-  const deadline = localStorage.getItem("arynx-deadline") || "10";
+  const slippage = parseTokenAmount(getPreference("arynx-slippage", "0.5"), 2);
+  const deadline = getPreference("arynx-deadline", "10");
   const parsedDeadline = /^\d{1,3}$/.test(deadline) ? BigInt(deadline) : 0n;
   return {
     slippage: slippage !== undefined && slippage <= BPS ? slippage : 50n,

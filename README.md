@@ -11,7 +11,7 @@ ArynX is a testnet decentralized exchange project. The application starts with f
 | 4. Liquidity accounting and invariants | 33 tests passed. Stateful LP checks completed 32,768 calls with zero reverts. |
 | 5. Core frontend | Live V2 screens and shared math. Swap, deposit, and withdrawal verified on Anvil. |
 | 6. Indexer and protocol analytics | PostgreSQL replay and reorg recovery passed. Indexed charts, trades, and live updates verified on Anvil. |
-| 7. Security review and testnet deployment | Planned |
+| 7. Security review and testnet deployment | Core release gates passed. Base Sepolia fork dry-run completed. |
 | 8. Concentrated liquidity, arbitrage monitoring, IL calculator | Planned |
 
 ## Run the local contracts and web app
@@ -56,5 +56,6 @@ To open the swap terminal and pool explorer, [seed the V2 markets on Anvil](docs
 - The [Phase 2](docs/phase-2.md), [Phase 3](docs/phase-3.md), and [Phase 4](docs/phase-4.md) runbooks cover the factory, router, and Foundry verification gates.
 - [Phase 5 runbook](docs/phase-5.md) covers deployment export, V2 market seeding, and the browser wallet flow.
 - [Indexer runbook](docs/phase-6.md) and [REST API](docs/api.md) describe local analytics setup, recovery, and query formats.
+- [Phase 7 runbook](docs/phase-7.md), [security review](docs/security.md), and [deployment guide](docs/deployment.md) cover release verification and testnet deployment.
 - [AMM math](docs/amm-math.md) explains V2 pricing, liquidity shares, and the time-weighted price.
 - [Foundry gas snapshot](packages/contracts/.gas-snapshot) records the Phase 4 test measurements.

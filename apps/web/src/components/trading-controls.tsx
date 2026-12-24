@@ -17,6 +17,7 @@ export function TokenPicker({ label, selected, assets, onChange }: {
   onChange: (asset: Asset) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const client = usePublicClient({ chainId: chain.id });
   const [query, setQuery] = useState("");
   const [importing, setImporting] = useState(false);
@@ -48,7 +49,7 @@ export function TokenPicker({ label, selected, assets, onChange }: {
   return (
     <>
       <button className="token-button" type="button" aria-label={`${label}: ${selected?.symbol ?? "Select token"}`}
-        onClick={() => { setQuery(""); setError(""); dialog.current?.showModal(); }}>
+        onClick={() => { setQuery(""); setError(""); dialog.current?.showModal(); search.current?.focus(); }}>
         {selected && <span className="asset-monogram" aria-hidden>{selected.symbol.replace(/^t(?=[A-Z])/, "").slice(0, 1)}</span>}
         {selected?.symbol ?? "Select token"}
         <span aria-hidden className="chevron">⌄</span>
@@ -60,7 +61,7 @@ export function TokenPicker({ label, selected, assets, onChange }: {
             Close
           </button>
         </div>
-        <input className="control-input" value={query} onChange={(event) => setQuery(event.target.value)} autoFocus
+        <input ref={search} className="control-input" value={query} onChange={(event) => setQuery(event.target.value)}
           aria-label="Search tokens by symbol or address" placeholder="Search by symbol or address" />
         <ul className="token-list">
           {filtered.map((asset) => (

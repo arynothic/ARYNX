@@ -1,6 +1,6 @@
 import { getAddress, isAddress, zeroAddress } from "viem";
 import type { Address } from "viem";
-import { anvil, baseSepolia } from "viem/chains";
+import { anvil, baseSepolia } from "@arynx/shared/chains";
 import type { ChainId } from "@arynx/shared/chains";
 
 const chainId = process.env.NEXT_PUBLIC_CHAIN_ID ?? "31337";

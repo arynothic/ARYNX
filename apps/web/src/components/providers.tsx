@@ -5,7 +5,7 @@ import { injectedWallet, metaMaskWallet, walletConnectWallet } from "@rainbow-me
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { anvil, baseSepolia } from "viem/chains";
+import { anvil, baseSepolia } from "@arynx/shared/chains";
 import { http, createConfig, WagmiProvider } from "wagmi";
 import { injected } from "wagmi/connectors";
 import { IndexStream } from "@/hooks/indexer";
