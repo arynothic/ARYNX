@@ -18,6 +18,8 @@ The first deposit issues `floor(sqrt(dx × dy))` shares. It locks the first `1,0
 
 If the factory has a fee recipient, the pair compares the current `sqrt(k)` with the value saved at the previous mint or burn. For positive growth it mints `floor(supply × (root - previousRoot) / (5 × root + previousRoot))` protocol shares. That formula allocates one sixth of the root growth. It shares growth from reserve changes including any donations incorporated through `sync`. [V2 liquidity and fees](https://developers.uniswap.org/docs/protocols/v2/concepts/pools)
 
+The stateful Foundry suite mixes deposits, swaps, burns, and LP transfers between two accounts. It checks that a swap never decreases the raw reserve product, that the tracked shares plus the locked balance equal the supply, and that token balances cover the published reserves. After each sequence it consolidates circulating dust shares and redeems the remaining position through the router. Integer division rounds each redeemed asset down by less than one raw unit per burn. Protocol fee minting and independent provider withdrawals are exercised in the lifecycle unit test.
+
 ## Time-weighted price
 
 Each reserve update adds the previous reserve ratio multiplied by elapsed seconds to its cumulative price. The ratio uses UQ112x112 fixed-point arithmetic. At reserves `1,000,000` and `2,000,000`, ten seconds contributes `20 × 2^112` to the price of token 0 in token 1. Updates in the same block add zero. A reader computes the average price by subtracting two cumulative snapshots and dividing by elapsed seconds. The 32-bit clock and 256-bit accumulators wrap intentionally, so readers take differences modulo those widths. [V2 oracle design](https://developers.uniswap.org/docs/protocols/v2/concepts/oracles)

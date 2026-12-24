@@ -20,3 +20,4 @@ runs = 512
 [invariant]
 runs = 256
 depth = 128
+fail_on_revert = true

@@ -8,7 +8,7 @@ ArynX is a testnet decentralized exchange project. The application starts with f
 | 1. Foundation | Build, contract tests, and the Anvil wallet gate passed. |
 | 2. V2 factory and pair | Deterministic factory, LP shares, swaps, fees, and TWAP. All 20 contract tests pass. |
 | 3. Router and swaps | All 31 Foundry tests pass, including two suites of 512 fuzz cases. Factory and router deployed on Anvil. |
-| 4. Liquidity accounting and invariants | Planned |
+| 4. Liquidity accounting and invariants | 33 tests passed. Stateful LP checks completed 32,768 calls with zero reverts. |
 | 5. Core frontend | Planned |
 | 6. Indexer and protocol analytics | Planned |
 | 7. Security review and testnet deployment | Planned |
@@ -52,3 +52,4 @@ Set `NEXT_PUBLIC_ANVIL_FAUCET_ADDRESS` in `apps/web/.env.local` to the deployed 
 - [Architecture decisions](docs/decisions.md) explains the choices behind Bun, pnpm, Foundry, and the Phase 1 design.
 - [Phase 1 runbook](docs/phase-1.md) contains local setup, configuration, and verification evidence.
 - [AMM math](docs/amm-math.md) explains V2 pricing, liquidity shares, and the time-weighted price.
+- [Foundry gas snapshot](packages/contracts/.gas-snapshot) records the Phase 4 test measurements.

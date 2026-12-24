@@ -37,3 +37,9 @@ Swaps pay 30 basis points into pool balances. The factory starts with protocol f
 ### Keep execution atomic in the router
 
 The router uses factory addresses and reads the reserves to quote each hop. It checks the deadline and the trader's minimum output or maximum input in the same transaction as settlement. It creates missing pools during an initial deposit, chooses proportional amounts for existing pools, and refunds unused ETH. The WETH contract handles wrapping and unwrapping. The quote and liquidity minima assume standard token balance behavior, including legacy tokens with no return value. Transfer-tax and rebasing tokens require separate quote and accounting rules.
+
+## Phase 4
+
+### Exercise complete withdrawal after stateful trading
+
+Foundry runs 256 sequences of 128 calls through a bounded handler with two funded providers. Unexpected handler reverts fail the run. The final withdrawal consolidates dust shares first so the test exercises settlement of the entire circulating supply. A separate lifecycle test verifies fees earned by trading and the optional protocol fee distribution. Regenerate the gas report from `packages/contracts` with `forge snapshot --root . --fuzz-seed 0x4152594e58`.
