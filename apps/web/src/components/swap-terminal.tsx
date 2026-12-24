@@ -1,7 +1,8 @@
 "use client";
 
-import { ArynXRouterAbi } from "@arynx/shared/abis";
+import { ArynXRouterAbi, CLPoolAbi } from "@arynx/shared/abis";
 import { displayAmount, parseTokenAmount } from "@arynx/shared/amounts";
+import { MAX_SQRT_RATIO, MIN_SQRT_RATIO, Q96 } from "@arynx/shared/math/cl";
 import { BPS, V2_FEE_BPS, calculateMinimumReceived, calculatePriceImpactBps } from "@arynx/shared/math/v2";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -10,14 +11,22 @@ import type { Address } from "viem";
 import { usePublicClient, useWriteContract } from "wagmi";
 import { AmountPanel, MarketState, TokenPicker, TransactionStatus } from "@/components/trading-controls";
 import { PoolPriceChart } from "@/components/index-charts";
-import { bestRoute, findPool, useMarket, useWalletToken } from "@/hooks/market";
-import type { Asset } from "@/hooks/market";
+import { bestRoute, findPool, useCLMarket, useMarket, useWalletToken } from "@/hooks/market";
+import type { Asset, CLMarketPool } from "@/hooks/market";
 import { setPreference, usePreference } from "@/hooks/preferences";
 import { useTransaction } from "@/hooks/transaction";
-import { chain, factoryAddress, routerAddress } from "@/lib/config";
+import { chain, clFactoryAddress, factoryAddress, routerAddress } from "@/lib/config";
+
+function priceLimit(zeroForOne: boolean) {
+  return zeroForOne ? MIN_SQRT_RATIO + 1n : MAX_SQRT_RATIO - 1n;
+}
+
+type CLQuote = { pool: CLMarketPool; amountOut: bigint; fee: bigint; zeroForOne: boolean };
 
 export function SwapTerminal({ from, to }: { from?: string; to?: string }) {
   const market = useMarket();
+  const concentrated = useCLMarket();
+  const engine = usePreference("arynx-swap-engine", "best");
   const tx = useTransaction();
   const client = usePublicClient({ chainId: chain.id });
   const { writeContractAsync } = useWriteContract();
@@ -36,14 +45,15 @@ export function SwapTerminal({ from, to }: { from?: string; to?: string }) {
     return () => window.clearTimeout(timer);
   }, [amount]);
 
-  const assets = [...(market.data?.assets ?? []), ...imported];
+  const assets = [...new Map([...(market.data?.assets ?? []),
+    ...(concentrated.data?.pools.flatMap((pool) => [pool.token0, pool.token1]) ?? []), ...imported]
+    .map((asset) => [asset.address.toLowerCase(), asset])).values()];
   const input = assets.find((asset) => asset.address.toLowerCase() === tokenIn?.toLowerCase()) ??
     assets.find((asset) => asset.symbol === "tUSDC") ?? assets[0];
   const output = assets.find((asset) => asset.address.toLowerCase() === tokenOut?.toLowerCase()) ??
     assets.find((asset) => asset.symbol === "tWETH" && asset.address !== input?.address) ??
     assets.find((asset) => asset.address !== input?.address);
   const chartPool = findPool(market.data?.pools ?? [], input?.address, output?.address);
-  const walletIn = useWalletToken(input?.address);
   const walletOut = useWalletToken(output?.address);
   const writtenAmount = input ? parseTokenAmount(amount, input.decimals) : undefined;
   const inputUnits = input ? parseTokenAmount(debouncedAmount, input.decimals) : undefined;
@@ -53,7 +63,7 @@ export function SwapTerminal({ from, to }: { from?: string; to?: string }) {
   const current = amount === debouncedAmount;
   const quote = useQuery({
     queryKey: ["quote", chain.id, routerAddress, inputUnits?.toString(), quoteRoute?.path, market.data?.blockNumber.toString()],
-    enabled: Boolean(client && routerAddress && quoteRoute && inputUnits && current),
+    enabled: engine !== "cl" && Boolean(client && routerAddress && quoteRoute && inputUnits && current),
     queryFn: async ({ signal }) => {
       if (!routerAddress || !client || !quoteRoute || !inputUnits) throw new Error("No route is available.");
       const result = await client.readContract({
@@ -66,37 +76,81 @@ export function SwapTerminal({ from, to }: { from?: string; to?: string }) {
     staleTime: 3_000,
   });
 
-  const amountOut = current ? quote.data?.at(-1) : undefined;
+  const clQuote = useQuery({
+    queryKey: ["cl-quote", chain.id, input?.address, output?.address, inputUnits?.toString(),
+      concentrated.data?.blockNumber.toString()],
+    enabled: Boolean(engine !== "v2" && client && input && output && inputUnits && current && concentrated.data),
+    retry: false,
+    queryFn: async ({ signal }) => {
+      if (!client || !input || !output || !inputUnits || !concentrated.data) return null;
+      const candidates = concentrated.data.pools.filter(({ token0, token1, sqrtPrice, liquidity }) =>
+        sqrtPrice > 0n && liquidity > 0n && ((token0.address === input.address && token1.address === output.address) ||
+          (token1.address === input.address && token0.address === output.address)));
+      const quotes = await Promise.allSettled(candidates.map(async (pool): Promise<CLQuote | null> => {
+        const zeroForOne = input.address === pool.token0.address;
+        const [used, amountOut, fee] = await client.readContract({
+          address: pool.address, abi: CLPoolAbi, functionName: "quoteSwap",
+          args: [zeroForOne, inputUnits, priceLimit(zeroForOne)], blockNumber: concentrated.data?.blockNumber,
+        });
+        return used === inputUnits && amountOut > 0n ? { pool, amountOut, fee, zeroForOne } : null;
+      }));
+      signal.throwIfAborted();
+      let best: CLQuote | null = null;
+      for (const result of quotes) if (result.status === "fulfilled" && result.value &&
+        (!best || result.value.amountOut > best.amountOut)) best = result.value;
+      if (quotes.length && quotes.every((result) => result.status === "rejected")) {
+        throw new Error("CL RPC quotes are unavailable.");
+      }
+      return best;
+    },
+  });
+  const v2Out = engine === "cl" ? undefined : quote.data?.at(-1);
+  const clChoice = engine !== "v2" && clQuote.data && (v2Out === undefined || clQuote.data.amountOut > v2Out)
+    ? clQuote.data : undefined;
+  const route = clChoice && input && output ? [input.address, output.address] : quoteRoute?.path;
+  const spender = clChoice?.pool.address ?? routerAddress;
+  const walletIn = useWalletToken(input?.address, spender);
+  const pricingPool = clChoice?.pool ?? chartPool;
+  const amountOut = current ? (clChoice?.amountOut ?? v2Out) : undefined;
   const slippageBps = parseTokenAmount(slippage, 2);
   const validSlippage = slippageBps !== undefined && slippageBps <= BPS;
   const validDeadline = /^\d{1,3}$/.test(deadline) && BigInt(deadline) > 0n;
   const minimum = amountOut !== undefined && validSlippage
     ? calculateMinimumReceived(amountOut, slippageBps)
     : undefined;
-  const impact = writtenAmount && amountOut && quoteRoute
-    ? calculatePriceImpactBps(writtenAmount, amountOut, quoteRoute.reserves) : 0n;
+  const square = clChoice ? clChoice.pool.sqrtPrice ** 2n : 0n;
+  const spot = clChoice && writtenAmount ? clChoice.zeroForOne ? writtenAmount * square / Q96 ** 2n
+    : writtenAmount * Q96 ** 2n / square : 0n;
+  const impact = writtenAmount && amountOut
+    ? clChoice ? (spot > amountOut ? (spot - amountOut) * BPS / spot : 0n)
+      : quoteRoute ? calculatePriceImpactBps(writtenAmount, amountOut, quoteRoute.reserves) : 0n : 0n;
   const needsApproval = writtenAmount !== undefined && walletIn.data !== undefined && walletIn.data.allowance < writtenAmount;
   const insufficient = writtenAmount !== undefined && walletIn.data !== undefined && walletIn.data.balance < writtenAmount;
   const action = !tx.ready ? tx.walletLabel : insufficient ? "Insufficient balance" :
     needsApproval && input ? `Approve ${input.symbol}` : "Swap";
   const highImpact = impact > 500n;
   const canTrade = Boolean(
-    tx.ready && routerAddress && tx.address && current && writtenAmount && amountOut && quoteRoute &&
+    tx.ready && spender && tx.address && current && writtenAmount && amountOut && route &&
+    !quote.isFetching && !clQuote.isFetching &&
     minimum !== undefined && output && input && walletIn.data && !insufficient && validDeadline &&
     (!highImpact || impactAccepted),
   );
 
   const gas = useQuery({
-    queryKey: ["swap-gas", chain.id, tx.address, quoteRoute?.path, writtenAmount?.toString(), minimum?.toString()],
+    queryKey: ["swap-gas", chain.id, spender, tx.address, route, writtenAmount?.toString(), minimum?.toString()],
     enabled: canTrade && !needsApproval && Boolean(client),
     retry: false,
     queryFn: async () => {
-      if (!client || !routerAddress || !tx.address || !quoteRoute || !writtenAmount || minimum === undefined) return;
+      if (!client || !spender || !tx.address || !route || !writtenAmount || minimum === undefined) return null;
       const block = await client.getBlock();
+      const expiry = block.timestamp + BigInt(deadline) * 60n;
       const [units, price] = await Promise.all([
-        client.estimateContractGas({
-          address: routerAddress, abi: ArynXRouterAbi, functionName: "swapExactTokensForTokens",
-          account: tx.address, args: [writtenAmount, minimum, quoteRoute.path, tx.address, block.timestamp + BigInt(deadline) * 60n],
+        clChoice ? client.estimateContractGas({
+          account: tx.address, address: spender, abi: CLPoolAbi, functionName: "swap",
+          args: [clChoice.zeroForOne, writtenAmount, priceLimit(clChoice.zeroForOne), minimum, tx.address, expiry],
+        }) : client.estimateContractGas({
+          address: spender, abi: ArynXRouterAbi, functionName: "swapExactTokensForTokens",
+          account: tx.address, args: [writtenAmount, minimum, route, tx.address, expiry],
         }),
         client.getGasPrice(),
       ]);
@@ -112,23 +166,27 @@ export function SwapTerminal({ from, to }: { from?: string; to?: string }) {
   }
 
   function swap() {
-    if (!tx.address || !routerAddress || !input || !quoteRoute ||
+    if (!tx.address || !spender || !input || !route ||
         !writtenAmount || minimum === undefined || !client || !canTrade) return;
     const account = tx.address;
-    const router = routerAddress;
-    const path: Address[] = quoteRoute.path;
+    const path: Address[] = route;
     if (needsApproval) {
       void tx.send(() => writeContractAsync({
         address: input.address, abi: erc20Abi, functionName: "approve",
-        args: [router, approveMax ? maxUint256 : writtenAmount], chainId: chain.id, account,
+        args: [spender, approveMax ? maxUint256 : writtenAmount], chainId: chain.id, account,
       }));
       return;
     }
     void tx.send(async () => {
       const { timestamp } = await client.getBlock();
+      const expiry = timestamp + BigInt(deadline) * 60n;
+      if (clChoice) return writeContractAsync({
+        address: spender, abi: CLPoolAbi, functionName: "swap", chainId: chain.id, account,
+        args: [clChoice.zeroForOne, writtenAmount, priceLimit(clChoice.zeroForOne), minimum, account, expiry],
+      });
       return writeContractAsync({
-        address: router, abi: ArynXRouterAbi, functionName: "swapExactTokensForTokens",
-        args: [writtenAmount, minimum, path, account, timestamp + BigInt(deadline) * 60n], chainId: chain.id, account,
+        address: spender, abi: ArynXRouterAbi, functionName: "swapExactTokensForTokens",
+        args: [writtenAmount, minimum, path, account, expiry], chainId: chain.id, account,
       });
     });
   }
@@ -153,6 +211,9 @@ export function SwapTerminal({ from, to }: { from?: string; to?: string }) {
                 onChange={(event) => setPreference("arynx-slippage", event.target.value)} />
               {validSlippage && slippageBps > 500n && <p className="warning-text">Slippage above 5% allows a substantially lower output.</p>}
               {!validSlippage && <p className="error-message">Enter a percentage from 0 to 100 with up to two decimal places.</p>}
+              {clFactoryAddress && <label className="filter-field">Engine <select value={engine} onChange={(event) => {
+                setPreference("arynx-swap-engine", event.target.value); setImpactAccepted(false);
+              }}><option value="best">Best quote</option><option value="v2">V2</option><option value="cl">Concentrated</option></select></label>}
               <label htmlFor="deadline">Deadline (minutes)</label>
               <input id="deadline" className="control-input" inputMode="numeric" value={deadline}
                 onChange={(event) => setPreference("arynx-deadline", event.target.value)} />
@@ -176,8 +237,8 @@ export function SwapTerminal({ from, to }: { from?: string; to?: string }) {
           <TokenPicker label="Receive token" selected={output} assets={assets} onChange={(asset) => select(asset, "out")} />
         </AmountPanel>
         {amount && writtenAmount === undefined && <p className="error-message">Enter a valid amount for this token.</p>}
-        {writtenAmount && current && !quoteRoute ? <p className="muted" role="status">No liquid route for this amount.</p> : null}
-        {quote.isError && <p className="error-message" role="alert">Could not quote this route. Try a smaller amount.</p>}
+        {writtenAmount && current && !amountOut && !quote.isFetching && !clQuote.isFetching ? <p className="muted" role="status">No liquid route for this amount.</p> : null}
+        {(engine === "cl" ? clQuote.isError : quote.isError && !clChoice) && <p className="error-message" role="alert">Could not quote this route. Try a smaller amount.</p>}
         {highImpact && <label className="checkbox-row warning-text"><input type="checkbox" checked={impactAccepted}
           onChange={(event) => setImpactAccepted(event.target.checked)} /> Accept price impact above 5%</label>}
         {needsApproval && <label className="checkbox-row"><input type="checkbox" checked={approveMax}
@@ -187,24 +248,25 @@ export function SwapTerminal({ from, to }: { from?: string; to?: string }) {
         <TransactionStatus state={tx.state} />
       </section>
       <aside className="execution-card" aria-label="Trade execution">
-        <div className="section-head"><h2>Execution</h2><span className="engine-pill">V2 · 0.30% per hop</span></div>
-        {quoteRoute && amountOut !== undefined && output && input && writtenAmount ? (
+        <div className="section-head"><h2>Execution</h2><span className="engine-pill">{clChoice ? `CL · ${displayAmount(BigInt(clChoice.pool.fee), 4)}%` :
+          engine === "cl" ? "Concentrated" : "V2 · 0.30% per hop"}</span></div>
+        {route && amountOut !== undefined && output && input && writtenAmount ? (
           <>
-            <ol className="route-path" aria-label="Swap route">{quoteRoute.path.map((address) =>
+            <ol className="route-path" aria-label="Swap route">{route.map((address) =>
               <li key={address}>{assets.find((asset) => asset.address === address)?.symbol ?? address.slice(0, 8)}</li>)}</ol>
             <dl className="metric-list">
               <div><dt>Rate for 1 {input.symbol}</dt><dd>{displayAmount(amountOut * 10n ** BigInt(input.decimals) / writtenAmount, output.decimals)} {output.symbol}</dd></div>
               <div><dt>Minimum received</dt><dd>{minimum === undefined ? "—" : `${displayAmount(minimum, output.decimals)} ${output.symbol}`}</dd></div>
               <div><dt>Price impact with fees</dt><dd className={highImpact ? "warning-text" : ""}>{formatUnits(impact, 2)}%</dd></div>
-              <div><dt>First-hop swap fee</dt><dd>{displayAmount(writtenAmount * V2_FEE_BPS / BPS, input.decimals)} {input.symbol}</dd></div>
-              <div><dt>Estimated network fee</dt><dd>{gas.data === undefined ? "—" : `${displayAmount(gas.data, 18, 9)} ETH`}</dd></div>
+              <div><dt>First-hop swap fee</dt><dd>{displayAmount(clChoice?.fee ?? writtenAmount * V2_FEE_BPS / BPS, input.decimals)} {input.symbol}</dd></div>
+              <div><dt>Estimated network fee</dt><dd>{gas.data == null ? "—" : `${displayAmount(gas.data, 18, 9)} ETH`}</dd></div>
             </dl>
           </>
-        ) : <p className="muted">{quote.isFetching ? "Checking the route on chain…" : "Enter an amount to see the route and minimum received."}</p>}
+        ) : <p className="muted">{quote.isFetching || clQuote.isFetching ? "Checking the route on chain…" : "Enter an amount to see the route and minimum received."}</p>}
       </aside>
     </div>
-    {chartPool && <PoolPriceChart key={chartPool.address} address={chartPool.address}
-      symbol0={chartPool.token0.symbol} symbol1={chartPool.token1.symbol} />}
+    {pricingPool && <PoolPriceChart key={pricingPool.address} address={pricingPool.address}
+      symbol0={pricingPool.token0.symbol} symbol1={pricingPool.token1.symbol} />}
     </>
   );
 }

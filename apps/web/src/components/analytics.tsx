@@ -35,9 +35,17 @@ export function Analytics() {
         <div><dt>Value locked</dt><dd>{formatUsd(data.tvlUsd)}</dd></div>
         <div><dt>Volume</dt><dd>{formatUsd(data.volumeUsd)}</dd></div>
         <div><dt>Fees</dt><dd>{formatUsd(data.feesUsd)}</dd></div>
+        <div><dt>Cumulative fees</dt><dd>{formatUsd(data.cumulativeFeesUsd)}</dd></div>
         <div><dt>Swaps</dt><dd>{data.swapCount}</dd></div>
         <div><dt>Active pools</dt><dd>{data.activePools}</dd></div>
       </dl>
+      <section className="execution-card" aria-label="Value locked by engine">
+        <h2>Value locked by engine</h2>
+        <dl className="metric-list">
+          <div><dt>V2</dt><dd>{formatUsd(data.engineTvl.v2)}</dd></div>
+          <div><dt>Concentrated liquidity</dt><dd>{formatUsd(data.engineTvl.cl)}</dd></div>
+        </dl>
+      </section>
       <section className="execution-card price-card" aria-label="Protocol trends">
         <div className="section-head"><h2>Protocol trends</h2>
           <div className="preset-row">{metrics.map(([key, label]) => <button key={key} type="button"

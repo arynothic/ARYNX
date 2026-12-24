@@ -33,6 +33,8 @@ export function useTransaction() {
       if (receipt.status === "reverted") throw new Error("The transaction reverted on chain.");
       await Promise.all([
         cache.invalidateQueries({ queryKey: ["market", chain.id] }),
+        cache.invalidateQueries({ queryKey: ["cl-market", chain.id] }),
+        cache.invalidateQueries({ queryKey: ["cl-position", chain.id] }),
         cache.invalidateQueries({ queryKey: ["wallet-token", chain.id] }),
         cache.invalidateQueries({ queryKey: ["history", chain.id] }),
       ]);

@@ -1,14 +1,15 @@
 import type { Database } from "@arynx/db";
 import { tokens } from "@arynx/db/schema";
-import { activityType, apiAddress, candleInterval, engineName, rangeName } from "@arynx/shared/schemas/api";
+import { activityType, apiAddress, arbitrageStrategy, candleInterval, engineName, rangeName } from "@arynx/shared/schemas/api";
 import { asc, eq, sql } from "drizzle-orm";
+import { parseUnits } from "viem";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { IndexerConfig } from "../config";
 import type { Indexer } from "../worker/indexer";
-import { analytics, getActivity, getCandles, getPool, getPositions, listPools } from "./read";
+import { analytics, getActivity, getCandles, getPool, getPositions, getTicks, listOpportunities, listPools } from "./read";
 
 const limit = z.coerce.number().int().min(1).max(100).default(25);
 const timestamp = z.string().regex(/^\d{1,16}$/).transform(BigInt);
@@ -31,7 +32,7 @@ const poolsQuery = z.object({
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
 });
 
-type Update = NonNullable<Awaited<ReturnType<Indexer["step"]>>>;
+type Update = NonNullable<Awaited<ReturnType<Indexer["step"]>>> | { type: "arbitrage"; block: bigint; events: number };
 type Listener = (update: Update) => void;
 type HttpEnv = { Bindings: { clientIp?: string } };
 
@@ -104,6 +105,24 @@ export function createApi(db: Database, config: IndexerConfig, indexer: Indexer)
     const pool = await getPool(scope, address.data);
     if (!pool) return context.json({ error: { code: "pool_not_found" } }, 404);
     return context.body(encode(pool), 200, { "Content-Type": "application/json" });
+  });
+
+  app.get("/api/pools/:address/ticks", async (context) => {
+    const address = apiAddress.safeParse(context.req.param("address"));
+    if (!address.success) return context.json({ error: { code: "invalid_address" } }, 400);
+    return context.body(encode(await getTicks(scope, address.data)), 200, { "Content-Type": "application/json" });
+  });
+
+  app.get("/api/arbitrage/opportunities", async (context) => {
+    const query = z.object({
+      strategy: arbitrageStrategy.optional(), onlyProfitable: z.enum(["true", "false"]).optional(),
+      minProfitUsd: z.string().regex(/^-?\d{1,12}(\.\d{1,18})?$/).transform((value) => parseUnits(value, 18)).optional(),
+      limit,
+    }).safeParse(context.req.query());
+    if (!query.success) return context.json({ error: { code: "invalid_query" } }, 400);
+    return context.body(encode(await listOpportunities(scope, {
+      ...query.data, onlyProfitable: query.data.onlyProfitable === "true",
+    })), 200, { "Content-Type": "application/json" });
   });
 
   app.get("/api/pools/:address/candles", async (context) => {

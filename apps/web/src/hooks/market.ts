@@ -1,13 +1,13 @@
 "use client";
 
-import { ArynXFactoryAbi, ArynXPairAbi, TestFaucetAbi } from "@arynx/shared/abis";
+import { ArynXFactoryAbi, ArynXPairAbi, CLFactoryAbi, CLPoolAbi, TestFaucetAbi } from "@arynx/shared/abis";
 import { getAmountOut } from "@arynx/shared/math/v2";
 import type { HopReserves } from "@arynx/shared/math/v2";
 import { useQuery } from "@tanstack/react-query";
 import { erc20Abi, zeroAddress } from "viem";
 import type { Address } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
-import { chain, factoryAddress, faucetAddress, routerAddress } from "@/lib/config";
+import { chain, clFactoryAddress, factoryAddress, faucetAddress, routerAddress } from "@/lib/config";
 
 type Client = NonNullable<ReturnType<typeof usePublicClient>>;
 
@@ -113,11 +113,11 @@ export function useMarket() {
   });
 }
 
-export function useWalletToken(address?: Address) {
+export function useWalletToken(address?: Address, spender = routerAddress) {
   const { address: account } = useAccount();
   const client = usePublicClient({ chainId: chain.id });
   return useQuery({
-    queryKey: ["wallet-token", chain.id, account, address, routerAddress],
+    queryKey: ["wallet-token", chain.id, account, address, spender],
     enabled: Boolean(client && account && address),
     staleTime: 3_000,
     refetchInterval: 8_000,
@@ -125,8 +125,8 @@ export function useWalletToken(address?: Address) {
       if (!client || !account || !address) throw new Error("Connect a wallet and choose an asset.");
       const [balance, allowance] = await Promise.all([
         client.readContract({ address, abi: erc20Abi, functionName: "balanceOf", args: [account] }),
-        routerAddress ? client.readContract({
-          address, abi: erc20Abi, functionName: "allowance", args: [account, routerAddress],
+        spender ? client.readContract({
+          address, abi: erc20Abi, functionName: "allowance", args: [account, spender],
         }) : Promise.resolve(0n),
       ]);
       return { balance, allowance };
@@ -171,4 +171,71 @@ export function bestRoute(pools: Pool[], tokenIn: Address, tokenOut: Address, am
   }
   search([tokenIn], [], tokenIn, amountIn);
   return best;
+}
+
+export interface CLMarketPool extends Pick<Pool, "address" | "token0" | "token1" | "reserve0" | "reserve1"> {
+  fee: number;
+  spacing: number;
+  sqrtPrice: bigint;
+  tick: number;
+  liquidity: bigint;
+}
+
+async function readCLPools(client: Client, factory: Address) {
+  const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
+  const count = await client.readContract({ address: factory, abi: CLFactoryAbi, functionName: "allPoolsLength", blockNumber });
+  const poolList: CLMarketPool[] = [];
+  let unreadablePools = 0;
+  const metadata = new Map<Address, Promise<Asset>>();
+  function asset(address: Address) {
+    const known = metadata.get(address);
+    if (known) return known;
+    const pending = readAsset(client, address);
+    metadata.set(address, pending);
+    return pending;
+  }
+
+  async function read(index: bigint): Promise<CLMarketPool> {
+    const address = await client.readContract({
+      address: factory, abi: CLFactoryAbi, functionName: "allPools", args: [index], blockNumber,
+    });
+    const [first, second, fee, spacing, slot, liquidity] = await Promise.all([
+      client.readContract({ address, abi: CLPoolAbi, functionName: "token0", blockNumber }),
+      client.readContract({ address, abi: CLPoolAbi, functionName: "token1", blockNumber }),
+      client.readContract({ address, abi: CLPoolAbi, functionName: "fee", blockNumber }),
+      client.readContract({ address, abi: CLPoolAbi, functionName: "tickSpacing", blockNumber }),
+      client.readContract({ address, abi: CLPoolAbi, functionName: "slot0", blockNumber }),
+      client.readContract({ address, abi: CLPoolAbi, functionName: "liquidity", blockNumber }),
+    ]);
+    const [token0, token1, reserve0, reserve1] = await Promise.all([
+      asset(first), asset(second),
+      client.readContract({ address: first, abi: erc20Abi, functionName: "balanceOf", args: [address], blockNumber }),
+      client.readContract({ address: second, abi: erc20Abi, functionName: "balanceOf", args: [address], blockNumber }),
+    ]);
+    return { address, token0, token1, reserve0, reserve1, fee, spacing, sqrtPrice: slot[0], tick: slot[1], liquidity };
+  }
+
+  for (let start = 0n; start < count; start += 8n) {
+    const indices: bigint[] = [];
+    for (let index = start; index < count && index < start + 8n; index++) indices.push(index);
+    for (const result of await Promise.allSettled(indices.map(read))) {
+      if (result.status === "fulfilled") poolList.push(result.value);
+      else unreadablePools++;
+    }
+  }
+  return { pools: poolList, blockNumber, unreadablePools };
+}
+
+export function useCLMarket() {
+  const client = usePublicClient({ chainId: chain.id });
+  return useQuery({
+    queryKey: ["cl-market", chain.id, clFactoryAddress],
+    enabled: Boolean(client && clFactoryAddress),
+    refetchInterval: 6_000,
+    staleTime: 4_000,
+    queryFn: () => {
+      if (!client || !clFactoryAddress) throw new Error("Configure a CL factory.");
+      return readCLPools(client, clFactoryAddress);
+    },
+  });
 }

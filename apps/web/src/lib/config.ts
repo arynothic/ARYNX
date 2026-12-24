@@ -29,3 +29,5 @@ export const routerAddress = parseContractAddress(process.env.NEXT_PUBLIC_ROUTER
 export const factoryDeployBlock = BigInt(process.env.NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK || "0");
 
 export const indexerUrl = process.env.NEXT_PUBLIC_INDEXER_URL?.trim().replace(/\/+$/, "") || undefined;
+export const clFactoryAddress = parseContractAddress(process.env.NEXT_PUBLIC_CL_FACTORY_ADDRESS, "CL factory");
+export const clManagerAddress = parseContractAddress(process.env.NEXT_PUBLIC_CL_POSITION_MANAGER_ADDRESS, "CL position manager");

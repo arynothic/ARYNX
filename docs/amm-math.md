@@ -23,3 +23,19 @@ The stateful Foundry suite mixes deposits, swaps, burns, and LP transfers betwee
 ## Time-weighted price
 
 Each reserve update adds the previous reserve ratio multiplied by elapsed seconds to its cumulative price. The ratio uses UQ112x112 fixed-point arithmetic. At reserves `1,000,000` and `2,000,000`, ten seconds contributes `20 × 2^112` to the price of token 0 in token 1. Updates in the same block add zero. A reader computes the average price by subtracting two cumulative snapshots and dividing by elapsed seconds. The 32-bit clock and 256-bit accumulators wrap intentionally, so readers take differences modulo those widths. [V2 oracle design](https://developers.uniswap.org/docs/protocols/v2/concepts/oracles)
+
+## Concentrated liquidity
+
+For a position between square-root prices `a` and `b` and current square-root price `s`, liquidity `L` represents `L × (1/s − 1/b)` units of token0 and `L × (s − a)` units of token1 while the price is inside. Clamp `s` to `[a,b]` to get the amounts outside the range. With `a = 1`, `b = 2`, `s = 1.5`, and `L = 120`, the position holds 20 token0 and 60 token1. At or below `a` it holds 60 token0. At or above `b` it holds 120 token1.
+
+The pool stores each square root scaled by `2^96`. Tick `i` represents a raw token1/token0 price of about `1.0001^i`. Human-unit price also multiplies by `10^(decimals0 − decimals1)`. Minted principal rounds up, and redeemed principal and swap outputs round down. The fee is rounded up on the input side. Crossing a lower tick activates its net liquidity in the increasing-price direction. The inverse direction negates that change.
+
+Each step adds `fee × 2^128 / activeLiquidity` to the input token's global fee accumulator. A tick stores the growth outside its boundary. Crossing flips outside growth by subtracting the old value from current global growth. Growth inside a range is global growth less the growth below and above it. A position checkpoints the change in inside growth times its liquidity, so a swap never loops over LPs.
+
+## Impermanent loss and fee-adjusted scenarios
+
+For a full-range position and price ratio `r`, the value relative to holding the entry tokens is `2√r / (1 + r) − 1`. At twice the entry price that is about −5.72%. A CL position uses the three token-balance regimes above to value the actual range and compares that with its starting token mix held to the target price. The calculator projects simple fee income as `starting value × APR × days / 365`. Break-even APR is `loss value × 365 / (starting value × days)` for a positive loss and holding period. Output is a scenario based on the inputs.
+
+## Read-only route comparison
+
+A route cycles back to the input token. Each V2 leg uses the constant-product quote, and each CL leg calls the pool's exact-input quote at the indexed block. Quotes with a partially filled CL leg are excluded. A bounded search tries inputs up to one third of the first pool's input reserve. Executable output minus input already reflects the swap fees. Gross USD adds those fee costs back for display, and net USD subtracts estimated gas from the executable result. For example, $12 gross less $7 in swap fees leaves $5 before gas. An estimated gas cost of $6 means a −$1 net observation.

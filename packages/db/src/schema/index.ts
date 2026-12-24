@@ -8,7 +8,7 @@ const time = (name = "timestamp") => bigint(name, { mode: "bigint" }).notNull();
 
 export const engine = pgEnum("pool_engine", ["v2", "cl"]);
 export const liquidityEvent = pgEnum("liquidity_event_type", ["mint", "burn", "collect"]);
-export const streamEvent = pgEnum("chain_event", ["pair", "sync", "swap", "mint", "burn", "transfer"]);
+export const streamEvent = pgEnum("chain_event", ["pair", "sync", "swap", "mint", "burn", "transfer", "cl_pool", "cl_init", "cl_swap", "cl_mint", "cl_burn", "cl_collect", "nft_mint", "nft_transfer", "nft_increase", "nft_decrease", "nft_collect"]);
 export const candleInterval = pgEnum("candle_interval", ["1m", "5m", "15m", "1h", "4h", "1d"]);
 export const snapshotInterval = pgEnum("snapshot_interval", ["1h", "1d"]);
 
@@ -209,3 +209,11 @@ export const arbitrageOpportunities = pgTable("arbitrage_opportunities", {
   isProfitable: boolean("is_profitable").notNull(),
   status: text("status").notNull(),
 }, (table) => [index("arbitrage_profitable_recent").on(table.chainId, table.isProfitable, table.detectedAt.desc())]);
+
+export const poolTicks = pgTable("pool_ticks", {
+  chainId: chain(),
+  poolAddress: text("pool_address").notNull(),
+  tick: integer("tick").notNull(),
+  grossLiquidity: raw("gross_liquidity").notNull(),
+  netLiquidity: raw("net_liquidity").notNull(),
+}, (table) => [primaryKey({ columns: [table.chainId, table.poolAddress, table.tick] })]);

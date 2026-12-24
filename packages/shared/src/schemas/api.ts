@@ -51,7 +51,7 @@ export const activityResponse = z.object({
 
 export const analyticsResponse = z.object({
   range: rangeName, scale: z.literal(18), tvlUsd: amount, volumeUsd: amount, feesUsd: amount,
-  cumulativeFeesUsd: amount, swapCount: fixedDecimals, activePools: fixedDecimals,
+  engineTvl: z.object({ v2: amount, cl: amount }), cumulativeFeesUsd: amount, swapCount: fixedDecimals, activePools: fixedDecimals,
   snapshots: z.array(z.object({ bucketStart: integerText, tvlUsd: amount, volumeUsd: amount, feesUsd: amount, txCount: fixedDecimals })),
   topPools: z.array(poolResponse),
   topTokens: tokensResponse,
@@ -62,5 +62,20 @@ export const positionsResponse = z.array(z.object({
   deposited0: amount, deposited1: amount, underlying0: integerText, underlying1: integerText,
   earnedFee0: integerText, earnedFee1: integerText,
   currentUsd: amount, holdUsd: amount, valueChangeVsHold: amount, entryPrice: amount,
+  tokenId: amount, tickLower: z.number().int().nullable(), tickUpper: z.number().int().nullable(),
+  collectedFee0: amount, collectedFee1: amount, pool: poolResponse,
 }));
 export type IndexedPosition = z.infer<typeof positionsResponse>[number];
+
+export const ticksResponse = z.array(z.object({ tick: z.number().int(), grossLiquidity: integerText, netLiquidity: integerText }));
+export const arbitrageStrategy = z.enum(["triangular", "v2_vs_cl"]);
+export const arbitrageLeg = z.object({
+  pool: apiAddress, engine: engineName, from: apiAddress, to: apiAddress, inputSymbol: z.string(), outputSymbol: z.string(),
+  inputDecimals: fixedDecimals, outputDecimals: fixedDecimals,
+  amountIn: integerText, amountOut: integerText, fee: integerText, reserveIn: integerText, reserveOut: integerText,
+});
+export const arbitrageResponse = z.array(z.object({
+  id: z.string(), strategy: arbitrageStrategy, route: z.array(arbitrageLeg), optimalAmountIn: integerText, inputToken: apiAddress,
+  blockNumber: integerText, detectedAt: integerText, grossProfitUsd: amount, swapFeesUsd: amount,
+  estimatedGasUsd: amount, netProfitUsd: amount, spreadBps: z.number().int().nullable(), isProfitable: z.boolean(),
+}));

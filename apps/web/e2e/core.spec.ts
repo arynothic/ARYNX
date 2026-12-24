@@ -6,6 +6,7 @@ import { changeWalletNetwork, connectTestWallet, sentHash } from "./anvil-fixtur
 
 test("reads indexed analytics, V2 pools and history without a wallet at desktop and mobile widths", async ({ page }) => {
   await page.goto("/analytics");
+  await page.evaluate(() => localStorage.setItem("arynx-swap-engine", "v2"));
   await expect(page.getByRole("heading", { name: "Analytics", exact: true })).toBeVisible();
   await expect(page.getByRole("img", { name: "Time series from indexed chain events" })).toBeVisible();
   await expect(page.getByRole("status", { name: "" }).filter({ hasText: /Live|Polling/ }).first()).toBeVisible();
@@ -69,6 +70,7 @@ test("claims mixed-decimal tokens, swaps, adds and removes liquidity on Anvil", 
     });
     expect(await balance(usd)).toBe(2_000_000_000n);
 
+    await page.evaluate(() => localStorage.setItem("arynx-swap-engine", "v2"));
     await page.getByRole("link", { name: "Swap", exact: true }).click();
     await page.getByRole("textbox", { name: "Sell amount" }).fill("100");
     await doTransaction(page, "Approve tUSDC", ".trade-submit");

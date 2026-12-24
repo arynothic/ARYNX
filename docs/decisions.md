@@ -63,3 +63,17 @@ Bun's PostgreSQL connection driver serves the Drizzle database layer. The worker
 ### Use anchored testnet prices and preserve gaps
 
 The indexer values tUSDC at one testnet dollar and chooses deep, available liquidity paths for other assets within two hops. Amounts and unit prices remain exact integers until the frontend hands normalized values to the chart renderer. Pool snapshots and candles reflect indexed activity. A live notification tells the frontend to refresh, and polling takes over if the stream disconnects. [Hono streaming](https://hono.dev/docs/helpers/streaming), [TradingView Lightweight Charts](https://tradingview.github.io/lightweight-charts/docs/series-types)
+
+## Phase 8
+
+### Keep concentrated liquidity isolated
+
+The CL factory creates pools with independently configured fee tiers. Each NFT owns its core pool position through an isolated vault. The vault costs one deployment per NFT and lets the pool reuse its existing owner-and-range accounting even when two NFTs choose the same range. The CL pool uses a tick bitmap and Q64.96 square-root prices. Quote and execution use the same step calculation.
+
+### Separate indexed estimates from settlement
+
+PostgreSQL records range changes, NFT ownership, asset flow, and the active tick. The browser reads fee and principal entitlement directly from the manager for an owned NFT. Reserves in the CL index are cash flows from pool events. The direct explorer reads ERC-20 balances, which can also include unsolicited transfers. A withdraw and its later collect can therefore be tracked independently.
+
+### Monitor route spreads from a consistent snapshot
+
+The monitor starts from an indexed, canonical snapshot under the same chain advisory lock as the worker. RPC CL legs run at the captured block. The insert rechecks the block hash before persisting, and a reorg removes orphaned opportunities. Candidate search and per-hop gas are bounded estimates. The API exposes absent gas or prices as missing and requires a positive gas-adjusted result to label an observation profitable.

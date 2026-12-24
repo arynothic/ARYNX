@@ -1,6 +1,6 @@
 # ArynX
 
-ArynX is a testnet decentralized exchange project. The application starts with five test assets, a faucet, and wrapped ETH on a local Ethereum network. The [architecture guide](docs/architecture.md) explains the implemented foundation and how the two AMM engines, event indexer, and analytics will fit together.
+ArynX is a testnet decentralized exchange project. The application starts with five test assets, a faucet, and wrapped ETH on a local Ethereum network. The [architecture guide](docs/architecture.md) explains the implemented foundation and how the two AMM engines, event indexer, and analytics fit together.
 
 | Phase | Status |
 | --- | --- |
@@ -12,9 +12,22 @@ ArynX is a testnet decentralized exchange project. The application starts with f
 | 5. Core frontend | Live V2 screens and shared math. Swap, deposit, and withdrawal verified on Anvil. |
 | 6. Indexer and protocol analytics | PostgreSQL replay and reorg recovery passed. Indexed charts, trades, and live updates verified on Anvil. |
 | 7. Security review and testnet deployment | Core release gates passed. Base Sepolia fork dry-run completed. |
-| 8. Concentrated liquidity, arbitrage monitoring, IL calculator | Planned |
+| 8. Concentrated liquidity, arbitrage monitoring, IL calculator | Real CL pools, NFT liquidity, indexed spread monitoring, and a position-aware scenario calculator. |
 
-## Run the local contracts and web app
+![The swap terminal showing a contract quote from Anvil](docs/images/swap.webp)
+
+[See the concentrated-liquidity pool with indexed tick depth and price history](docs/images/concentrated.webp).
+
+## Run locally
+
+Use the [complete Anvil and PostgreSQL quick start](docs/phase-8.md) to deploy and seed both engines and start the indexer and web app. Live Base Sepolia deployments require the credentials described in the [deployment guide](docs/deployment.md).
+
+| Network | Deployment addresses |
+| --- | --- |
+| Anvil (31337) | `pnpm -s contracts:addresses 31337 --json` reads your local broadcast receipts. |
+| Base Sepolia (84532) | No live ArynX addresses published. |
+
+## Run just the faucet
 
 Use Node 22 or newer for pnpm, pnpm 9.15.9 for installs, Bun 1.4 or newer for the app, and the Ethereum [Foundry toolchain](https://getfoundry.sh/introduction/installation). The deployment commands use Anvil's accounts on your machine. Keep Anvil bound to loopback.
 
@@ -44,9 +57,16 @@ ARYNX_ANVIL_ACCOUNT=$(cast rpc eth_accounts --rpc-url "$ARYNX_ANVIL_RPC" | bun -
 cp -n apps/web/.env.example apps/web/.env.local
 ```
 
-Set `NEXT_PUBLIC_ANVIL_FAUCET_ADDRESS` in `apps/web/.env.local` to the deployed `TestFaucet` address. Start the web app with `pnpm dev` and open [the faucet](http://localhost:3000/faucet). For the complete wallet walkthrough, including funding a wallet without importing a development key, see the [Phase 1 runbook](docs/phase-1.md). PostgreSQL is configured for the future indexer and isn’t needed to claim tokens.
+Set `NEXT_PUBLIC_ANVIL_FAUCET_ADDRESS` in `apps/web/.env.local` to the deployed `TestFaucet` address. Start the web app with `pnpm dev` and open [the faucet](http://localhost:3000/faucet). For the complete wallet walkthrough, including funding a wallet without importing a development key, see the [Phase 1 runbook](docs/phase-1.md). The faucet reads Anvil directly.
 
 To open the swap terminal and pool explorer, [seed the V2 markets on Anvil](docs/phase-5.md). The seed sends liquidity deposits and swaps through the deployed contracts. To load historical charts, [start PostgreSQL and the indexer](docs/phase-6.md).
+
+## Interviewer guide
+
+- Trace a multi-hop swap through the V2 router, then compare it with how a CL pool moves across initialized ticks. [AMM math](docs/amm-math.md)
+- Follow the journal, cursor, and replay through an Anvil snapshot and replacement block. [Indexer integration test](apps/indexer/integration/reorg.test.ts)
+- Compare the indexer's cost-basis estimates with live NFT ownership and entitlement from the position manager. [Architecture](docs/architecture.md)
+- Inspect mixed-decimal inputs, integer ABI quotes, and real approvals and receipts. [Browser tests](apps/web/e2e)
 
 ## Documentation
 
@@ -58,4 +78,5 @@ To open the swap terminal and pool explorer, [seed the V2 markets on Anvil](docs
 - [Indexer runbook](docs/phase-6.md) and [REST API](docs/api.md) describe local analytics setup, recovery, and query formats.
 - [Phase 7 runbook](docs/phase-7.md), [security review](docs/security.md), and [deployment guide](docs/deployment.md) cover release verification and testnet deployment.
 - [AMM math](docs/amm-math.md) explains V2 pricing, liquidity shares, and the time-weighted price.
-- [Foundry gas snapshot](packages/contracts/.gas-snapshot) records the Phase 4 test measurements.
+- [Phase 8 runbook](docs/phase-8.md) covers both engines, the arbitrage monitor, and reproducible local verification.
+- [Foundry gas snapshot](packages/contracts/.gas-snapshot) includes V2 and CL measurements.

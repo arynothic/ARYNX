@@ -28,3 +28,9 @@ Phase 7 covered the V2 factory, pair, router, faucet, and native-wrapping path, 
 - Playwright tests the wallet interface with an isolated browser and a test provider backed by loopback Anvil. Indexed pages use the live database and the test provider submits real EVM transactions.
 
 [Solidity security considerations](https://docs.soliditylang.org/en/latest/security-considerations.html), [OpenZeppelin SafeERC20](https://docs.openzeppelin.com/contracts/5.x/api/token/erc20#SafeERC20)
+
+## Concentrated-liquidity boundaries
+
+The CL pool locks state-changing calls across ERC-20 transfers, requires exact input funding, rounds settlement in favor of the pool, and checks minimum output and price limits. NFT operations check ownership or approval, and the manager checks the pool against its factory before minting. Each vault can act only on its assigned pool and tick range at the manager's direction. LP growth arithmetic wraps at 256 bits and pool accounting uses differences between checkpoints.
+
+The UI compares V2 routes of up to three hops with direct CL swaps. The arbitrage monitor scans indexed V2 triangles and pairs with a CL venue. It uses a bounded search and a configured per-hop gas estimate. The Base execution-gas estimate excludes a separate L1 data-fee quote. These observations, and the pool-derived tUSDC pricing used to express them, can change between blocks.

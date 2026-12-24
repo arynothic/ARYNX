@@ -43,3 +43,15 @@ Foundry uses its Etherscan-compatible verifier. If needed, supply `--etherscan-a
 4. Verify `/ready`, the indexer's chain ID and lag, the frontend's selected network, and a faucet claim from a fresh test wallet.
 
 The deployment gate used a fork simulation because live deployment credentials were absent. Published Base Sepolia addresses need successful broadcast and verification receipts.
+
+## Optional CL deployment on Base Sepolia
+
+After verifying and funding the V2 deployment, use the same Base Sepolia RPC and dedicated testnet deployer to run `forge script` from `packages/contracts`. Dry-run before adding `--broadcast`.
+
+```bash
+forge script --root . script/DeployCL.s.sol:DeployCL \
+  --sig 'run(address,bool)' "$ARYNX_FAUCET" false \
+  --rpc-url "$BASE_SEPOLIA_RPC_URL"
+```
+
+The seed flag is restricted to Anvil. After broadcast, `pnpm -s contracts:addresses 84532 --json` exports both factories, the routers and manager addresses available from the broadcasts, and their deployment blocks. Configure the CL settings before the indexer reaches that block or replay to a fresh database. The ArynX project does not currently publish live Base Sepolia addresses.

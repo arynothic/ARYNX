@@ -26,7 +26,7 @@ flowchart LR
 | `packages/contracts` | Foundry compiles, tests, and deploys the Solidity contracts. `TestFaucet` owns the minting permission for its test assets. `MockWETH9` wraps and redeems native ETH at a 1:1 rate. |
 | `packages/shared` | Shared chain configuration and precision-safe amount formatting. `pnpm contracts:sync` generates typed ABIs from compilations so the app can encode calls and decode results against the same interface as the contracts. |
 | `packages/db` | Drizzle schema and migrations for the PostgreSQL service. |
-| `apps/indexer` | Bun worker that indexes V2 events and serves the analytics API. |
+| `apps/indexer` | Bun worker that indexes V2 and CL events and serves the analytics API. |
 
 ### What happens when someone claims a token?
 
@@ -40,13 +40,13 @@ The test token `tWETH` and the wrapped native ETH contract are distinct assets. 
 
 ### Amounts and contract interfaces
 
-An ERC-20 stores whole units. For `tUSDC` with six decimals, the balance `1250000` represents 1.25 tokens. The same stored integer represents 0.0125 tokens for the eight-decimal `tWBTC`. Solidity and TypeScript retain these integers as `uint256` and `bigint`. The browser inserts the decimal point when it displays a value. The planned indexer uses PostgreSQL `NUMERIC(78,0)` for raw amounts and integer strings in JSON responses. This preserves exact values across the database and API.
+An ERC-20 stores whole units. For `tUSDC` with six decimals, the balance `1250000` represents 1.25 tokens. The same stored integer represents 0.0125 tokens for the eight-decimal `tWBTC`. Solidity and TypeScript retain these integers as `uint256` and `bigint`. The browser inserts the decimal point when it displays a value. The indexer uses PostgreSQL `NUMERIC(78,0)` for raw amounts and integer strings in JSON responses. This preserves exact values across the database and API.
 
 An ABI describes a contract's callable functions, errors, and event fields. Foundry writes it alongside the compiled bytecode. Generating TypeScript from that artifact gives viem the precise argument and return types and lets a UI error handler recognize custom Solidity errors.
 
 ## Exchange and analytics
 
-The V2 constant-product AMM starts with factory and pair contracts. Later phases add a router, a frontend for the exchange, and an analytics reader. The concentrated-liquidity engine comes after the Core gates and will hold its own pools and positions.
+The V2 and concentrated-liquidity engines have their own factories, pools, and position accounting. The frontend routes swaps by comparing contract quotes. Both engines send events to the same indexer.
 
 ```mermaid
 flowchart LR
@@ -64,19 +64,19 @@ flowchart LR
 
 The V2 factory creates one pair per token combination and keeps a registry. A pair holds the reserves and enforces the fee-adjusted constant-product invariant on each swap. Liquidity providers receive fungible shares proportional to their stake. The router quotes and executes a user-supplied path, forwards outputs to the next pool, and enforces the user's slippage limits and deadline. It wraps or unwraps native ETH at the start or end of the path. See the [AMM math guide](amm-math.md) for a worked swap and the liquidity formulas.
 
-A concentrated-liquidity pool will activate liquidity only across the selected range. Its ticks are boundaries where active liquidity changes, and its fixed-point price and fee accumulators support accurate accounting across those changes. The position manager represents each user position as an NFT because positions can have distinct ranges and balances.
+A concentrated-liquidity pool activates liquidity only across the selected range. Its ticks are boundaries where active liquidity changes, and its fixed-point price and fee accumulators support accurate accounting across those changes. The position manager represents each user position as an NFT because positions can have distinct ranges and balances.
 
-### Live V2 screens
+### Live quotes and settlement
 
-The browser reads the V2 factory registry and pool state at one block. It compares routes up to three hops using shared integer math, then asks the deployed router for a quote on the selected path. Transaction forms ask the wallet to submit an approval when allowance is insufficient and wait for the on-chain receipt before refreshing balances. The local history view reads events directly from the chain's recent blocks.
+The browser reads the V2 factory registry and pool state at one block. It compares routes up to three hops using shared integer math, then asks the deployed router for a quote on the selected path. Transaction forms ask the wallet to submit an approval when allowance is insufficient and wait for the on-chain receipt before refreshing balances. For a CL pool the browser reads Q64.96 price, active liquidity, and the on-chain swap quote. When a CL quote wins, the user approves and submits directly to that pool. The local V2 history fallback reads events from the chain's recent blocks.
 
 ### Historical data and chain changes
 
-The indexer reads logs in block ranges starting at a verified deployment block. It stores each event by chain, transaction hash, and log index, so retrying a batch doesn't count an event twice. The same database transaction stores the batch and advance the cursor, which is the worker's saved position after a restart.
+The indexer reads logs in block ranges starting at a verified deployment block. It stores each event by chain, transaction hash, and log index, so retrying a batch doesn't count an event twice. The same database transaction stores the batch and advances the cursor, which is the worker's saved position after a restart.
 
-A chain reorganization can replace blocks that the worker previously saw. The worker compares stored block hashes and parent hashes with the current chain. If a hash differs, it finds the last block both versions share, remove records derived from subsequent blocks, and rebuild rollups from the replacement history. Confirmations reduce the chance of processing a block that gets replaced and introduce a small delay that the health endpoint will expose.
+A chain reorganization can replace blocks that the worker previously saw. The worker compares stored block hashes and parent hashes with the current chain. If a hash differs, it finds the last block both versions share, removes records derived from subsequent blocks, and rebuilds rollups from the replacement history. Confirmations reduce the chance of processing a block that gets replaced and introduce a small delay that the health endpoint will expose.
 
-Analytics reflect indexed activity. The worker calculates testnet USD prices from pools anchored to the designated test USD token, retain unavailable prices as missing data, and report the block used for the calculation. REST supports historical queries, and server-sent events let the browser refresh on new activity. The browser can poll during a stream outage. The arbitrage monitor will evaluate quotes read-only, including swap fees, impact, and estimated gas. The API and worker will have no wallet keys or authority to execute trades.
+Analytics reflect indexed activity. The worker calculates testnet USD prices from pools anchored to the designated test USD token, retains unavailable prices as missing data, and reports the block used for the calculation. REST supports historical queries, and server-sent events let the browser refresh on new activity. The browser can poll during a stream outage. The arbitrage monitor evaluates quotes read-only, including swap fees, impact, and estimated gas. The wallet does all transaction signing.
 
 ### Trust and recovery
 

@@ -1,7 +1,8 @@
 import type { DatabaseTransaction } from "@arynx/db";
-import { chainEvents, liquidityEvents, lpPositions, poolCandles, pools, poolSnapshots, protocolSnapshots, swaps, tokens } from "@arynx/db/schema";
+import { chainEvents, liquidityEvents, lpPositions, poolCandles, pools, poolSnapshots, poolTicks, protocolSnapshots, swaps, tokens } from "@arynx/db/schema";
 import { and, count, eq, gte, sql, sum } from "drizzle-orm";
 import { zeroAddress } from "viem";
+import { sqrtPriceX96ToPrice } from "@arynx/shared/math/cl";
 import { payloadSchema } from "./events";
 import type { EventPayload, Header } from "./events";
 import { addKnown, derivePrices, priceRatio, PRICE_SCALE, valueOf } from "./pricing";
@@ -10,6 +11,9 @@ type Event = typeof chainEvents.$inferSelect;
 type Token = typeof tokens.$inferSelect;
 type Pool = typeof pools.$inferSelect;
 type Position = typeof lpPositions.$inferSelect;
+type PoolTick = typeof poolTicks.$inferSelect;
+type NftEvent = Extract<EventPayload, { kind: `nft_${string}` }>;
+type CLLiquidity = Extract<EventPayload, { kind: "cl_mint" | "cl_burn" | "cl_collect" }>;
 type Swap = typeof swaps.$inferInsert;
 type Liquidity = typeof liquidityEvents.$inferInsert;
 
@@ -28,6 +32,8 @@ class Projection {
   readonly tokenMap: Map<string, Token>;
   readonly poolMap: Map<string, Pool>;
   readonly positions: Map<string, Position>;
+  private readonly ticks: Map<string, PoolTick>;
+  private readonly dirtyTicks = new Set<string>();
   private prices?: Map<string, bigint>;
   private lastMints = new Map<string, bigint>();
   private lastBurns = new Map<string, bigint>();
@@ -39,10 +45,12 @@ class Projection {
     existingTokens: Token[],
     existingPools: Pool[],
     existingPositions: Position[],
+    existingTicks: PoolTick[],
   ) {
     this.tokenMap = new Map(existingTokens.map((row) => [row.address, row]));
     this.poolMap = new Map(existingPools.map((row) => [row.address, row]));
     this.positions = new Map(existingPositions.map((row) => [row.id, row]));
+    this.ticks = new Map(existingTicks.map((row) => [`${row.poolAddress}:${row.tick}`, row]));
   }
 
   private value(amount: bigint, address: string) {
@@ -169,6 +177,138 @@ class Projection {
     };
   }
 
+  private nft(event: Event, payload: NftEvent) {
+    const id = `cl:${event.address}:${payload.tokenId}`;
+    if (payload.kind === "nft_mint") {
+      const pool = this.poolMap.get(payload.pool);
+      if (!pool) throw new Error(`Unknown NFT position pool ${payload.pool}`);
+      const position: Position = {
+        id, chainId: this.chainId, poolAddress: pool.address, owner: payload.owner, engine: "cl",
+        tokenId: payload.tokenId, tickLower: payload.lower, tickUpper: payload.upper, liquidity: payload.liquidity,
+        deposited0: payload.amount0, deposited1: payload.amount1,
+        entryPrice: this.clPrice(pool), entryUsd: string(this.pairValue(pool, BigInt(payload.amount0), BigInt(payload.amount1))),
+        earnedFee0: "0", earnedFee1: "0", unclaimedFee0: null, unclaimedFee1: null, collectedFee0: "0", collectedFee1: "0",
+      };
+      this.positions.set(id, position);
+      return;
+    }
+    const position = this.positions.get(id);
+    if (!position) throw new Error(`Missing manager position ${id}`);
+    if (payload.kind === "nft_transfer") {
+      position.owner = payload.to;
+      return;
+    }
+    if (payload.kind === "nft_collect") {
+      position.collectedFee0 = (BigInt(position.collectedFee0 ?? 0) + BigInt(payload.amount0)).toString();
+      position.collectedFee1 = (BigInt(position.collectedFee1 ?? 0) + BigInt(payload.amount1)).toString();
+      return;
+    }
+    const pool = this.poolMap.get(position.poolAddress);
+    if (!pool) throw new Error(`Unknown NFT position pool ${position.poolAddress}`);
+    const shares = BigInt(position.liquidity);
+    const change = BigInt(payload.liquidity);
+    const amount0 = BigInt(position.deposited0 ?? 0);
+    const amount1 = BigInt(position.deposited1 ?? 0);
+    const entryUsd = position.entryUsd === null ? null : BigInt(position.entryUsd);
+    if (payload.kind === "nft_increase") {
+      const added0 = BigInt(payload.amount0);
+      const added1 = BigInt(payload.amount1);
+      const price = this.clPrice(pool);
+      position.entryPrice = price === null || (shares > 0n && position.entryPrice === null) ? null
+        : ((BigInt(position.entryPrice ?? 0) * shares + BigInt(price) * change) / (shares + change)).toString();
+      position.liquidity = (shares + change).toString();
+      position.deposited0 = (amount0 + added0).toString();
+      position.deposited1 = (amount1 + added1).toString();
+      position.entryUsd = string(addKnown(shares === 0n ? 0n : entryUsd, this.pairValue(pool, added0, added1)));
+    } else if (change > 0n) {
+      const remaining = shares - change;
+      position.liquidity = remaining.toString();
+      position.deposited0 = (amount0 * remaining / shares).toString();
+      position.deposited1 = (amount1 * remaining / shares).toString();
+      position.entryUsd = entryUsd === null ? null : (entryUsd * remaining / shares).toString();
+    }
+  }
+
+  private clPrice(pool: Pool) {
+    const token0 = this.tokenMap.get(pool.token0);
+    const token1 = this.tokenMap.get(pool.token1);
+    return token0 && token1 && pool.sqrtPriceX96 !== null
+      ? sqrtPriceX96ToPrice(BigInt(pool.sqrtPriceX96), token0.decimals, token1.decimals).toString()
+      : null;
+  }
+
+  private updateTick(pool: Pool, tick: number, delta: bigint, lower: boolean) {
+    const key = `${pool.address}:${tick}`;
+    const row = this.ticks.get(key) ?? {
+      chainId: this.chainId, poolAddress: pool.address, tick, grossLiquidity: "0", netLiquidity: "0",
+    };
+    row.grossLiquidity = (BigInt(row.grossLiquidity) + delta).toString();
+    row.netLiquidity = (BigInt(row.netLiquidity) + (lower ? delta : -delta)).toString();
+    this.ticks.set(key, row);
+    this.dirtyTicks.add(key);
+  }
+
+  private clBalances(pool: Pool, delta0: bigint, delta1: bigint) {
+    const balance0 = BigInt(pool.reserve0) + delta0;
+    const balance1 = BigInt(pool.reserve1) + delta1;
+    if (balance0 < 0n || balance1 < 0n) throw new Error(`Incomplete CL balance history for ${pool.address}`);
+    pool.reserve0 = balance0.toString();
+    pool.reserve1 = balance1.toString();
+    this.prices = undefined;
+  }
+
+  private clLiquidity(pool: Pool, event: Event, payload: CLLiquidity): Liquidity {
+    const amount0 = BigInt(payload.amount0);
+    const amount1 = BigInt(payload.amount1);
+    let liquidityDelta: bigint | null = null;
+    if (payload.kind === "cl_collect") {
+      this.clBalances(pool, -amount0, -amount1);
+    } else {
+      const mint = payload.kind === "cl_mint";
+      liquidityDelta = BigInt(payload.liquidity) * (mint ? 1n : -1n);
+      if (mint) this.clBalances(pool, amount0, amount1);
+      if (liquidityDelta !== 0n) {
+        this.updateTick(pool, payload.lower, liquidityDelta, true);
+        this.updateTick(pool, payload.upper, liquidityDelta, false);
+        if (pool.currentTick !== null && pool.currentTick >= payload.lower && pool.currentTick < payload.upper) {
+          pool.activeLiquidity = (BigInt(pool.activeLiquidity ?? 0) + liquidityDelta).toString();
+        }
+      }
+    }
+    const type = { cl_mint: "mint", cl_burn: "burn", cl_collect: "collect" } as const;
+    return {
+      chainId: this.chainId, poolAddress: pool.address, txHash: event.txHash, logIndex: event.logIndex, engine: "cl",
+      eventType: type[payload.kind], owner: payload.txSender, sender: payload.owner,
+      tickLower: payload.lower, tickUpper: payload.upper, liquidityDelta: string(liquidityDelta),
+      amount0: payload.amount0, amount1: payload.amount1, valueUsd: string(this.pairValue(pool, amount0, amount1)),
+      blockNumber: event.blockNumber, timestamp: event.timestamp,
+    };
+  }
+
+  private clSwap(pool: Pool, event: Event, payload: Extract<EventPayload, { kind: "cl_swap" }>): Swap {
+    const amount0 = BigInt(payload.amount0);
+    const amount1 = BigInt(payload.amount1);
+    const in0 = amount0 > 0n ? amount0 : 0n;
+    const in1 = amount1 > 0n ? amount1 : 0n;
+    const out0 = amount0 < 0n ? -amount0 : 0n;
+    const out1 = amount1 < 0n ? -amount1 : 0n;
+    const fee0 = in0 > 0n ? BigInt(payload.feeAmount) : 0n;
+    const fee1 = in1 > 0n ? BigInt(payload.feeAmount) : 0n;
+    this.clBalances(pool, amount0, amount1);
+    pool.sqrtPriceX96 = payload.price;
+    pool.currentTick = payload.tick;
+    pool.activeLiquidity = payload.liquidity;
+    const volume = this.pairValue(pool, in0, in1) ?? this.pairValue(pool, out0, out1);
+    return {
+      chainId: this.chainId, txHash: event.txHash, logIndex: event.logIndex, poolAddress: pool.address, engine: "cl",
+      blockNumber: event.blockNumber, timestamp: event.timestamp, sender: payload.sender, recipient: payload.to,
+      txSender: payload.txSender, amount0In: in0.toString(), amount1In: in1.toString(),
+      amount0Out: out0.toString(), amount1Out: out1.toString(), amount0Signed: payload.amount0, amount1Signed: payload.amount1,
+      feeAmount0: fee0.toString(), feeAmount1: fee1.toString(), priceAfter: this.clPrice(pool),
+      volumeUsd: string(volume), feeUsd: string(this.pairValue(pool, fee0, fee1)),
+    };
+  }
+
   private async recordCandles(row: Swap) {
     if (row.priceAfter === null || row.priceAfter === undefined) return;
     const price = row.priceAfter;
@@ -195,7 +335,8 @@ class Projection {
     this.lastBurns = new Map();
     for (const event of events) {
       const data = payloadSchema.parse(event.payload);
-      if (data.kind === "pair") {
+      if (data.kind === "pair" || data.kind === "cl_pool") {
+        const cl = data.kind === "cl_pool" ? data : undefined;
         for (const token of [data.meta0, data.meta1]) {
           if (token && !this.tokenMap.has(token.address)) this.tokenMap.set(token.address, {
             ...token, chainId: this.chainId, isUsdAnchor: token.address === this.anchor, logoUri: null,
@@ -203,18 +344,36 @@ class Projection {
           });
         }
         this.poolMap.set(event.address, {
-          chainId: this.chainId, address: event.address, engine: "v2", token0: data.token0, token1: data.token1,
-          feeBps: 30, tickSpacing: null, createdBlock: event.blockNumber, createdTx: event.txHash,
+          chainId: this.chainId, address: event.address, engine: cl ? "cl" : "v2", token0: data.token0, token1: data.token1,
+          feeBps: cl ? cl.fee / 100 : 30, tickSpacing: cl?.tickSpacing ?? null, createdBlock: event.blockNumber, createdTx: event.txHash,
           reserve0: "0", reserve1: "0", totalSupply: "0", sqrtPriceX96: null, currentTick: null,
           activeLiquidity: null, tvlUsd: null, volume24hUsd: null, fees24hUsd: null, apr24h: null,
         });
         this.prices = undefined;
         continue;
       }
+      if (data.kind === "nft_mint" || data.kind === "nft_transfer" || data.kind === "nft_increase" ||
+        data.kind === "nft_decrease" || data.kind === "nft_collect") {
+        this.nft(event, data);
+        continue;
+      }
       const pool = this.poolMap.get(event.address);
       if (!pool) throw new Error(`Indexed pool is missing for event ${event.txHash}`);
 
       switch (data.kind) {
+        case "cl_init":
+          pool.sqrtPriceX96 = data.price;
+          pool.currentTick = data.tick;
+          pool.activeLiquidity = "0";
+          break;
+        case "cl_mint":
+        case "cl_burn":
+        case "cl_collect":
+          liquidityRows.push(this.clLiquidity(pool, event, data));
+          break;
+        case "cl_swap":
+          swapRows.push(this.clSwap(pool, event, data));
+          break;
         case "sync":
           pool.reserve0 = data.reserve0;
           pool.reserve1 = data.reserve1;
@@ -274,7 +433,7 @@ class Projection {
         if (metrics.volumeUsd !== null) volume = (volume ?? 0n) + BigInt(metrics.volumeUsd);
         if (metrics.feesUsd !== null) fees = (fees ?? 0n) + BigInt(metrics.feesUsd);
         txCount += metrics.txCount;
-        if (pool.reserve0 !== "0" && pool.reserve1 !== "0") activePools++;
+        if (pool.engine === "cl" ? BigInt(pool.activeLiquidity ?? 0) > 0n : pool.reserve0 !== "0" && pool.reserve1 !== "0") activePools++;
       }
       const metrics = { tvlUsd: string(tvl), volumeUsd: string(volume), feesUsd: string(fees), txCount, activePools };
       await this.tx.insert(protocolSnapshots).values({ chainId: this.chainId, interval, bucketStart, ...metrics })
@@ -291,6 +450,7 @@ class Projection {
       const apr24h = fees24hUsd !== null && tvl && tvl > 0n ? (BigInt(fees24hUsd) * 365n * PRICE_SCALE / tvl).toString() : null;
       const metrics = {
         reserve0: pool.reserve0, reserve1: pool.reserve1, totalSupply: pool.totalSupply, tvlUsd: string(tvl),
+        sqrtPriceX96: pool.sqrtPriceX96, currentTick: pool.currentTick, activeLiquidity: pool.activeLiquidity,
         volume24hUsd: poolStats?.volumeUsd ?? null, fees24hUsd, apr24h,
       };
       await this.tx.insert(pools).values({ ...pool, ...metrics }).onConflictDoUpdate({
@@ -305,13 +465,22 @@ class Projection {
         target: [tokens.chainId, tokens.address], set: metrics,
       });
     }
+    for (const key of this.dirtyTicks) {
+      const tick = this.ticks.get(key);
+      if (!tick) throw new Error(`Missing dirty tick ${key}`);
+      await this.tx.insert(poolTicks).values(tick).onConflictDoUpdate({
+        target: [poolTicks.chainId, poolTicks.poolAddress, poolTicks.tick],
+        set: { grossLiquidity: tick.grossLiquidity, netLiquidity: tick.netLiquidity },
+      });
+    }
     for (const position of this.positions.values()) {
       await this.tx.insert(lpPositions).values(position).onConflictDoUpdate({
         target: [lpPositions.chainId, lpPositions.id],
         set: {
           liquidity: position.liquidity, deposited0: position.deposited0, deposited1: position.deposited1,
           entryUsd: position.entryUsd, entryPrice: position.entryPrice,
-          earnedFee0: position.earnedFee0, earnedFee1: position.earnedFee1,
+          earnedFee0: position.earnedFee0, earnedFee1: position.earnedFee1, owner: position.owner,
+          collectedFee0: position.collectedFee0, collectedFee1: position.collectedFee1,
         },
       });
     }
@@ -321,12 +490,13 @@ class Projection {
 export async function projectEvents(
   tx: DatabaseTransaction, chainId: number, anchor: string, events: Event[], tip: Header,
 ) {
-  const [tokenRows, poolRows, positionRows] = await Promise.all([
+  const [tokenRows, poolRows, positionRows, tickRows] = await Promise.all([
     tx.select().from(tokens).where(eq(tokens.chainId, chainId)),
     tx.select().from(pools).where(eq(pools.chainId, chainId)),
     tx.select().from(lpPositions).where(eq(lpPositions.chainId, chainId)),
+    tx.select().from(poolTicks).where(eq(poolTicks.chainId, chainId)),
   ]);
-  const projection = new Projection(tx, chainId, anchor, tokenRows, poolRows, positionRows);
+  const projection = new Projection(tx, chainId, anchor, tokenRows, poolRows, positionRows, tickRows);
   for (let start = 0; start < events.length;) {
     const first = events[start];
     if (!first) break;

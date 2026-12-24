@@ -9,9 +9,10 @@ import { calculateMinimumReceived, estimateUnderlyingFromLp, pendingProtocolShar
 import { useState } from "react";
 import { erc20Abi } from "viem";
 import { useAccount, usePublicClient, useWriteContract } from "wagmi";
+import { CLPosition } from "@/components/cl-position";
 import { MarketState, TransactionStatus } from "@/components/trading-controls";
 import { walletPreferences } from "@/components/liquidity";
-import { useMarket, useWalletToken } from "@/hooks/market";
+import { useCLMarket, useMarket, useWalletToken } from "@/hooks/market";
 import type { Pool } from "@/hooks/market";
 import { useTransaction } from "@/hooks/transaction";
 import { formatUsd, useIndexed } from "@/hooks/indexer";
@@ -104,6 +105,7 @@ function PositionRow({ pool, feeOn, analytics }: { pool: Pool; feeOn: boolean; a
 
 export function Positions() {
   const market = useMarket();
+  const cl = useCLMarket();
   const { address } = useAccount();
   const indexed = useIndexed(`/api/positions/${address}`, positionsResponse, Boolean(address));
   if (!factoryAddress || !routerAddress || market.isPending || market.isError) {
@@ -114,6 +116,12 @@ export function Positions() {
     <div className="position-list" key={address}>
       {market.data?.pools.map((pool) => <PositionRow key={pool.address} pool={pool} feeOn={market.data?.feeOn ?? false}
         analytics={indexed.data?.find((position) => position.poolAddress === pool.address.toLowerCase())} />)}
+      {indexed.data?.flatMap((position) => {
+        if (position.engine !== "cl" || position.tokenId === null) return [];
+        const pool = cl.data?.pools.find((item) => item.address.toLowerCase() === position.poolAddress.toLowerCase());
+        if (!pool) return [];
+        return [<CLPosition key={position.tokenId} entry={position} pool={pool} id={BigInt(position.tokenId)} />];
+      })}
       <p className="empty-state no-positions">You have no liquidity positions. <Link href="/add">Add liquidity</Link></p>
     </div>
   );

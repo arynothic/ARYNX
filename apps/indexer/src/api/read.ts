@@ -1,5 +1,6 @@
 import type { Database } from "@arynx/db";
-import { blocks, liquidityEvents, lpPositions, poolCandles, pools, protocolSnapshots, swaps, tokens } from "@arynx/db/schema";
+import { arbitrageOpportunities, blocks, liquidityEvents, lpPositions, poolCandles, pools, poolTicks, protocolSnapshots, swaps, tokens } from "@arynx/db/schema";
+import { getAmountsForLiquidity, sqrtRatioAtTick } from "@arynx/shared/math/cl";
 import { addKnown, PRICE_SCALE, valueOf } from "../worker/pricing";
 import { and, asc, count, desc, eq, gte, lte, sql, sum } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -118,14 +119,16 @@ export async function getActivity({ db, chainId }: Scope, query: ActivityQuery) 
 
 export async function analytics(scope: Scope, range: keyof typeof rangeSeconds) {
   const { db, chainId } = scope;
-  const [[tip], tokenMap, topPools, [current], [allTime]] = await Promise.all([
+  const [[tip], tokenMap, topPools, [active], [allTime], engineTotals] = await Promise.all([
     db.select({ timestamp: blocks.timestamp }).from(blocks).where(eq(blocks.chainId, chainId))
       .orderBy(desc(blocks.blockNumber)).limit(1),
     readTokenMap(scope),
     listPools(scope, { sort: "tvl", order: "desc", limit: 10, offset: 0 }),
-    db.select({ tvlUsd: sum(pools.tvlUsd), activePools: count() }).from(pools)
-      .where(and(eq(pools.chainId, chainId), sql`${pools.reserve0} > 0 and ${pools.reserve1} > 0`)),
+    db.select({ activePools: count() }).from(pools).where(and(eq(pools.chainId, chainId),
+      sql`(${pools.engine} = 'v2' and ${pools.reserve0} > 0 and ${pools.reserve1} > 0)
+        or (${pools.engine} = 'cl' and ${pools.activeLiquidity} > 0)`)),
     db.select({ feesUsd: sum(swaps.feeUsd) }).from(swaps).where(eq(swaps.chainId, chainId)),
+    db.select({ engine: pools.engine, tvlUsd: sum(pools.tvlUsd) }).from(pools).where(eq(pools.chainId, chainId)).groupBy(pools.engine),
   ]);
   const stop = tip?.timestamp ?? 0n;
   const duration = rangeSeconds[range];
@@ -145,8 +148,14 @@ export async function analytics(scope: Scope, range: keyof typeof rangeSeconds) 
       const right = BigInt(b.priceUsd ?? 0);
       return right > left ? 1 : right < left ? -1 : a.address.localeCompare(b.address);
     }).slice(0, 10);
+  const engineTvl = { v2: null as string | null, cl: null as string | null };
+  let tvlUsd: bigint | null = null;
+  for (const total of engineTotals) {
+    engineTvl[total.engine] = total.tvlUsd;
+    if (total.tvlUsd !== null) tvlUsd = (tvlUsd ?? 0n) + BigInt(total.tvlUsd);
+  }
   return {
-    range, scale: 18, tvlUsd: current?.tvlUsd ?? null, swapCount: totals?.txCount ?? 0, activePools: current?.activePools ?? 0,
+    range, scale: 18, tvlUsd: serializeAmount(tvlUsd), engineTvl, swapCount: totals?.txCount ?? 0, activePools: active?.activePools ?? 0,
     volumeUsd: totals?.volumeUsd ?? null, feesUsd: totals?.feesUsd ?? null, cumulativeFeesUsd: allTime?.feesUsd ?? null,
     snapshots: snapshots.reverse(), topPools: topPools.items, topTokens,
   };
@@ -157,12 +166,13 @@ export async function getPositions(scope: Scope, owner: string) {
   const { db, chainId } = scope;
   const rows = await db.select({ position: lpPositions, pool: pools }).from(lpPositions).innerJoin(pools,
     and(eq(pools.address, lpPositions.poolAddress), eq(pools.chainId, lpPositions.chainId)))
-    .where(and(eq(lpPositions.chainId, chainId), eq(lpPositions.owner, owner), sql`${lpPositions.liquidity} > 0`));
+    .where(and(eq(lpPositions.chainId, chainId), eq(lpPositions.owner, owner), sql`(${lpPositions.liquidity} > 0 or ${lpPositions.engine} = 'cl')`));
   return rows.map(({ position, pool }) => {
     const supply = BigInt(pool.totalSupply);
     const shares = BigInt(position.liquidity);
-    const underlying0 = supply > 0n ? shares * BigInt(pool.reserve0) / supply : 0n;
-    const underlying1 = supply > 0n ? shares * BigInt(pool.reserve1) / supply : 0n;
+    const [underlying0, underlying1] = pool.sqrtPriceX96 !== null && position.tickLower !== null && position.tickUpper !== null
+      ? getAmountsForLiquidity(BigInt(pool.sqrtPriceX96), sqrtRatioAtTick(position.tickLower), sqrtRatioAtTick(position.tickUpper), shares)
+      : supply > 0n ? [shares * BigInt(pool.reserve0) / supply, shares * BigInt(pool.reserve1) / supply] : [0n, 0n];
     const token0 = tokenMap.get(pool.token0);
     const token1 = tokenMap.get(pool.token1);
     const p0 = token0?.priceUsd ? BigInt(token0.priceUsd) : undefined;
@@ -172,7 +182,24 @@ export async function getPositions(scope: Scope, owner: string) {
       valueOf(BigInt(position.deposited0), token0, p0), valueOf(BigInt(position.deposited1), token1, p1),
     ) : null;
     const delta = currentUsd !== null && holdUsd && holdUsd > 0n ? (currentUsd - holdUsd) * PRICE_SCALE / holdUsd : null;
-    return { ...position, underlying0: underlying0.toString(), underlying1: underlying1.toString(),
+    return { ...position, pool: withAssets(pool, tokenMap), underlying0: underlying0.toString(), underlying1: underlying1.toString(),
       currentUsd: serializeAmount(currentUsd), holdUsd: serializeAmount(holdUsd), valueChangeVsHold: serializeAmount(delta) };
   });
+}
+
+export function getTicks({ db, chainId }: Scope, address: string) {
+  return db.select({ tick: poolTicks.tick, grossLiquidity: poolTicks.grossLiquidity, netLiquidity: poolTicks.netLiquidity })
+    .from(poolTicks).where(and(eq(poolTicks.chainId, chainId), eq(poolTicks.poolAddress, address),
+      sql`${poolTicks.grossLiquidity} > 0`)).orderBy(asc(poolTicks.tick));
+}
+
+export function listOpportunities({ db, chainId }: Scope, query: {
+  strategy?: "triangular" | "v2_vs_cl"; onlyProfitable?: boolean; minProfitUsd?: bigint; limit: number;
+}) {
+  const table = arbitrageOpportunities;
+  return db.select().from(table).where(and(
+    eq(table.chainId, chainId), query.strategy ? eq(table.strategy, query.strategy) : undefined,
+    query.onlyProfitable ? eq(table.isProfitable, true) : undefined,
+    query.minProfitUsd === undefined ? undefined : gte(table.netProfitUsd, query.minProfitUsd.toString()),
+  )).orderBy(desc(table.detectedAt), sql`${table.netProfitUsd} desc nulls last`, asc(table.id)).limit(query.limit);
 }

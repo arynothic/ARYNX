@@ -3,13 +3,14 @@
 import { ArynXRouterAbi } from "@arynx/shared/abis";
 import { displayAmount, parseTokenAmount } from "@arynx/shared/amounts";
 import { BPS, calculateMinimumReceived, estimateLpTokensOut, pendingProtocolShares, quote } from "@arynx/shared/math/v2";
+import { CLAddLiquidity } from "@/components/cl-liquidity";
 import { useState } from "react";
 import { erc20Abi, formatUnits } from "viem";
 import { usePublicClient, useWriteContract } from "wagmi";
 import { AmountPanel, MarketState, TokenPicker, TransactionStatus } from "@/components/trading-controls";
 import { findPool, useMarket, useWalletToken } from "@/hooks/market";
 import type { Asset } from "@/hooks/market";
-import { getPreference } from "@/hooks/preferences";
+import { getPreference, setPreference, usePreference } from "@/hooks/preferences";
 import { useTransaction } from "@/hooks/transaction";
 import { chain, factoryAddress, routerAddress } from "@/lib/config";
 
@@ -23,7 +24,21 @@ export function walletPreferences() {
   };
 }
 
-export function AddLiquidity({ first, second }: { first?: string; second?: string }) {
+export function AddLiquidity({ first, second, pool, engine }: { first?: string; second?: string; pool?: string; engine?: string }) {
+  const preference = usePreference("arynx-liquidity-engine", "v2");
+  const [selected, setSelected] = useState(engine);
+  const concentrated = (selected ?? preference) === "cl";
+  return <>
+    <div className="pool-toolbar"><div className="preset-row" aria-label="Liquidity engine">
+      {([["v2", "Standard V2"], ["cl", "Concentrated range"]] as const).map(([value, label]) =>
+        <button type="button" key={value} className="button button-secondary" aria-pressed={concentrated === (value === "cl")}
+          onClick={() => { setSelected(value); setPreference("arynx-liquidity-engine", value); }}>{label}</button>)}
+    </div></div>
+    {concentrated ? <CLAddLiquidity first={first} second={second} initialPool={pool} /> : <V2AddLiquidity first={first} second={second} />}
+  </>;
+}
+
+function V2AddLiquidity({ first, second }: { first?: string; second?: string }) {
   const market = useMarket();
   const tx = useTransaction();
   const client = usePublicClient({ chainId: chain.id });

@@ -1,6 +1,6 @@
 import type { Database, DatabaseTransaction } from "@arynx/db";
 import {
-  blocks, chainEvents, liquidityEvents, lpPositions, poolCandles, pools, poolSnapshots,
+  arbitrageOpportunities, blocks, chainEvents, liquidityEvents, lpPositions, poolCandles, pools, poolSnapshots, poolTicks,
   protocolSnapshots, swaps, syncCursors, tokens,
 } from "@arynx/db/schema";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
@@ -53,6 +53,7 @@ async function reproject(
   await tx.delete(poolCandles).where(eq(poolCandles.chainId, chainId));
   await tx.delete(poolSnapshots).where(eq(poolSnapshots.chainId, chainId));
   await tx.delete(protocolSnapshots).where(eq(protocolSnapshots.chainId, chainId));
+  await tx.delete(poolTicks).where(eq(poolTicks.chainId, chainId));
   await tx.delete(pools).where(eq(pools.chainId, chainId));
   await tx.delete(tokens).where(eq(tokens.chainId, chainId));
 
@@ -84,6 +85,8 @@ async function rollback(db: Database, config: IndexerConfig, before: Cursor, anc
       ancestor ? gt(chainEvents.blockNumber, ancestor.blockNumber) : undefined));
     await tx.delete(blocks).where(and(eq(blocks.chainId, config.CHAIN_ID),
       ancestor ? gt(blocks.blockNumber, ancestor.blockNumber) : undefined));
+    await tx.delete(arbitrageOpportunities).where(and(eq(arbitrageOpportunities.chainId, config.CHAIN_ID),
+      ancestor ? gt(arbitrageOpportunities.blockNumber, ancestor.blockNumber) : undefined));
     await reproject(tx, config, ancestor);
     return true;
   });
@@ -170,9 +173,11 @@ export class Indexer {
     if (from > confirmed) return;
     const limit = from + config.MAX_BLOCK_RANGE - 1n;
     const to = limit < confirmed ? limit : confirmed;
-    const registered = await db.select({ address: pools.address }).from(pools).where(eq(pools.chainId, config.CHAIN_ID));
-    const knownPairs = registered.map((row) => row.address).filter((value) => isAddress(value));
-    const { headers, events } = await fetchBatch(client, config, knownPairs, from, to);
+    const registered = await db.select({ address: pools.address, engine: pools.engine }).from(pools)
+      .where(eq(pools.chainId, config.CHAIN_ID));
+    const addresses = (engine: "v2" | "cl") => registered.filter((row) => row.engine === engine)
+      .map((row) => row.address).filter((value) => isAddress(value));
+    const { headers, events } = await fetchBatch(client, config, addresses("v2"), from, to, addresses("cl"));
     const tip = verifySequence(headers, from, to, saved);
     if ((await getHeader(client, config.CHAIN_ID, to)).hash !== tip.hash) throw new Error("Block changed before commit.");
     if (await commitBatch(db, config, headers, events, tip, saved)) {

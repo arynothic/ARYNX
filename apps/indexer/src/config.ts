@@ -13,6 +13,12 @@ const configSchema = z.object({
   FACTORY_ADDRESS: address,
   FACTORY_DEPLOY_BLOCK: z.string().regex(/^\d+$/).transform(BigInt),
   USD_ANCHOR_ADDRESS: address,
+  CL_FACTORY_ADDRESS: address.optional(),
+  CL_POSITION_MANAGER_ADDRESS: address.optional(),
+  CL_DEPLOY_BLOCK: z.string().regex(/^\d+$/).transform(BigInt).optional(),
+  WETH_ADDRESS: address.optional(),
+  ARB_GAS_PER_HOP: z.string().regex(/^[1-9]\d{0,8}$/).transform(BigInt).prefault("100000"),
+  ARB_INTERVAL_MS: z.coerce.number().int().min(1000).max(300_000).default(15_000),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   HOST: z.string().min(1).default("127.0.0.1"),
   WEB_ORIGIN: z.url().default("http://localhost:3000"),
@@ -25,6 +31,10 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   const result = configSchema.safeParse(env);
   if (!result.success) {
     throw new Error(`Invalid indexer settings: ${result.error.issues.map((issue) => issue.path.join(".")).join(", ")}`);
+  }
+  const advanced = [result.data.CL_FACTORY_ADDRESS, result.data.CL_POSITION_MANAGER_ADDRESS, result.data.CL_DEPLOY_BLOCK];
+  if (advanced.some((value) => value !== undefined) && advanced.some((value) => value === undefined)) {
+    throw new Error("Set CL_FACTORY_ADDRESS, CL_POSITION_MANAGER_ADDRESS, and CL_DEPLOY_BLOCK together.");
   }
   return { ...result.data, CONFIRMATIONS: result.data.CONFIRMATIONS ?? (result.data.CHAIN_ID === 31337 ? 0n : 3n) };
 }

@@ -3,9 +3,10 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { connectDatabase } from "@arynx/db";
 import type { Database } from "@arynx/db";
-import { chainEvents, liquidityEvents, lpPositions, poolCandles, pools, poolSnapshots, protocolSnapshots,
+import { chainEvents, liquidityEvents, lpPositions, poolCandles, pools, poolSnapshots, poolTicks, protocolSnapshots,
   swaps, syncCursors, tokens } from "@arynx/db/schema";
-import { ArynXFactoryAbi, ArynXPairAbi, ArynXRouterAbi, MockWETH9Abi, TestERC20Abi } from "@arynx/shared/abis";
+import { ArynXFactoryAbi, ArynXPairAbi, ArynXRouterAbi, CLFactoryAbi, CLPoolAbi, CLPositionManagerAbi, MockWETH9Abi, TestERC20Abi } from "@arynx/shared/abis";
+import { MAX_SQRT_RATIO, MIN_SQRT_RATIO, priceToSqrtX96 } from "@arynx/shared/math/cl";
 import { asc, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/bun-sql/migrator";
 import { createTestClient, createWalletClient, http, isAddress, isHex, maxUint256, zeroAddress } from "viem";
@@ -29,9 +30,10 @@ async function audit(db: Database) {
     db.select().from(tokens).orderBy(asc(tokens.address)), db.select().from(pools).orderBy(asc(pools.address)),
     db.select().from(swaps).orderBy(asc(swaps.blockNumber), asc(swaps.logIndex)),
     db.select().from(liquidityEvents).orderBy(asc(liquidityEvents.blockNumber), asc(liquidityEvents.logIndex)),
-    db.select().from(poolCandles).orderBy(asc(poolCandles.interval), asc(poolCandles.bucketStart)),
+    db.select().from(poolCandles).orderBy(asc(poolCandles.poolAddress), asc(poolCandles.interval), asc(poolCandles.bucketStart)),
     db.select().from(lpPositions).orderBy(asc(lpPositions.id)),
-    db.select().from(poolSnapshots).orderBy(asc(poolSnapshots.interval), asc(poolSnapshots.bucketStart)),
+    db.select().from(poolSnapshots).orderBy(asc(poolSnapshots.poolAddress), asc(poolSnapshots.interval), asc(poolSnapshots.bucketStart)),
+    db.select().from(poolTicks).orderBy(asc(poolTicks.poolAddress), asc(poolTicks.tick)),
     db.select().from(protocolSnapshots).orderBy(asc(protocolSnapshots.interval), asc(protocolSnapshots.bucketStart)),
   ]);
   return stable(rows);
@@ -110,6 +112,38 @@ test("duplicate batches and a real Anvil reorg recover the exact fresh replay st
       address: factory.contractAddress, abi: ArynXFactoryAbi, functionName: "getPair", args: [usd, eth],
     });
     assert.notEqual(pair, zeroAddress);
+    const clFactory = await receipt(wallet.deployContract({
+      chain: null, abi: CLFactoryAbi, bytecode: await bytecode("CLFactory"),
+    }));
+    const clFactoryAddress = requiredAddress(clFactory.contractAddress);
+    const deployedManager = await receipt(wallet.deployContract({
+      chain: null, abi: CLPositionManagerAbi, bytecode: await bytecode("CLPositionManager"), args: [clFactoryAddress],
+    }));
+    const manager = requiredAddress(deployedManager.contractAddress);
+    const usdFirst = usd.toLowerCase() < eth.toLowerCase();
+    const sqrt = usdFirst ? priceToSqrtX96(10n ** 18n / 4000n, 6, 18) : priceToSqrtX96(4000n * 10n ** 18n, 18, 6);
+    await receipt(wallet.writeContract({
+      chain: null, address: clFactoryAddress, abi: CLFactoryAbi, functionName: "createAndInitializePool",
+      args: [usd, eth, 3_000, sqrt],
+    }));
+    const clPool = await client.readContract({
+      address: clFactoryAddress, abi: CLFactoryAbi, functionName: "getPool", args: [usd, eth, 3_000],
+    });
+    assert.notEqual(clPool, zeroAddress);
+    const [, tick] = await client.readContract({ address: clPool, abi: CLPoolAbi, functionName: "slot0" });
+    const center = Math.floor(tick / 60) * 60;
+    for (const asset of [usd, eth]) {
+      for (const spender of [manager, clPool]) {
+        await receipt(wallet.writeContract({
+          chain: null, address: asset, abi: TestERC20Abi, functionName: "approve", args: [spender, maxUint256],
+        }));
+      }
+    }
+    const [max0, max1] = usdFirst ? [200_000_000_000n, 50n * 10n ** 18n] : [50n * 10n ** 18n, 200_000_000_000n];
+    await receipt(wallet.writeContract({
+      chain: null, address: manager, abi: CLPositionManagerAbi, functionName: "mintPosition",
+      args: [clPool, center - 1_200, center + 1_200, { max0, max1, min0: 0n, min1: 0n }, account, deadline],
+    }));
     const snapshot = await control.snapshot();
 
     async function openTestDatabase(name: string) {
@@ -129,6 +163,7 @@ test("duplicate batches and a real Anvil reorg recover the exact fresh replay st
     const config = readConfig({
       CHAIN_ID: "31337", RPC_URL: rpc, DATABASE_URL: url, FACTORY_ADDRESS: factory.contractAddress,
       FACTORY_DEPLOY_BLOCK: factory.blockNumber.toString(), USD_ANCHOR_ADDRESS: usd,
+      CL_FACTORY_ADDRESS: clFactoryAddress, CL_POSITION_MANAGER_ADDRESS: manager, CL_DEPLOY_BLOCK: clFactory.blockNumber.toString(),
     });
     const indexer = new Indexer(db, client, config);
     await indexer.verifyDeployment();
@@ -150,21 +185,45 @@ test("duplicate batches and a real Anvil reorg recover the exact fresh replay st
     assert.equal(await commitBatch(db, config, batch.headers, batch.events, tip, before), false);
     assert.equal(await audit(db), deduplicated);
 
+    const makeCLSwap = (amount: bigint) => receipt(wallet.writeContract({
+      chain: null, address: clPool, abi: CLPoolAbi, functionName: "swap",
+      args: [usdFirst, amount, usdFirst ? MIN_SQRT_RATIO + 1n : MAX_SQRT_RATIO - 1n, 1n, account, deadline],
+    }));
+    const discardedCL = await makeCLSwap(1_000_000_000n);
+    const newOwner = requiredAddress(accounts[1]);
+    await receipt(wallet.writeContract({
+      chain: null, address: manager, abi: CLPositionManagerAbi, functionName: "transferFrom",
+      args: [account, newOwner, 1n],
+    }));
+    assert.equal((await indexer.step())?.type, "batch");
+    const beforeReorg = await db.select().from(lpPositions);
+    assert.equal(beforeReorg.find((row) => row.engine === "cl")?.owner, newOwner.toLowerCase());
+
     await control.revert({ id: snapshot });
     const accepted = await makeSwap(2_000_000_000n, account);
     assert.notEqual(accepted.transactionHash, discarded.transactionHash);
+    const acceptedCL = await makeCLSwap(2_000_000_000n);
+    assert.notEqual(acceptedCL.transactionHash, discardedCL.transactionHash);
     assert.equal((await indexer.step())?.type, "reorg");
     assert.equal((await db.select().from(swaps)).length, 0);
     assert.equal((await indexer.step())?.type, "batch");
 
-    const [swap] = await db.select().from(swaps);
+    const swap = (await db.select().from(swaps)).find((row) => row.engine === "v2");
     assert(swap);
     assert.equal(swap.txHash, accepted.transactionHash);
     assert(!(await db.select().from(chainEvents)).some((event) => event.txHash === discarded.transactionHash));
-    const [row] = await db.select().from(pools);
+    const poolRows = await db.select().from(pools);
+    const row = poolRows.find((pool) => pool.engine === "v2");
     const [reserve0, reserve1] = await client.readContract({ address: pair, abi: ArynXPairAbi, functionName: "getReserves" });
     assert.equal(row?.reserve0, reserve0.toString());
     assert.equal(row?.reserve1, reserve1.toString());
+    const clRow = poolRows.find((pool) => pool.engine === "cl");
+    const [activePrice, activeTick] = await client.readContract({ address: clPool, abi: CLPoolAbi, functionName: "slot0" });
+    assert.equal(clRow?.sqrtPriceX96, activePrice.toString());
+    assert.equal(clRow?.currentTick, activeTick);
+    const projectedTicks = await db.select().from(poolTicks);
+    assert.equal(projectedTicks.length, 2);
+    assert.equal(projectedTicks.reduce((total, tickRow) => total + BigInt(tickRow.netLiquidity), 0n), 0n);
     assert.equal((await indexer.status()).lagBlocks, 0n);
 
     const fresh = await openTestDatabase(freshName);
@@ -178,6 +237,12 @@ test("duplicate batches and a real Anvil reorg recover the exact fresh replay st
     const history = await (await app.request("/api/transactions?type=swap")).text();
     assert(history.includes(accepted.transactionHash));
     assert(!history.includes(discarded.transactionHash));
+    assert(history.includes(acceptedCL.transactionHash));
+    assert(!history.includes(discardedCL.transactionHash));
+    const positions = await (await app.request(`/api/positions/${account}`)).text();
+    assert(positions.includes('"tokenId":"1"'));
+    const ticks = await app.request(`/api/pools/${clPool}/ticks`);
+    assert.equal(ticks.status, 200);
   } finally {
     anvil.kill();
     await anvil.exited;

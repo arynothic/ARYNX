@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
-const contracts = ["TestERC20", "TestFaucet", "MockWETH9", "ArynXFactory", "ArynXPair", "ArynXRouter"] as const;
+const contracts = ["TestERC20", "TestFaucet", "MockWETH9", "ArynXFactory", "ArynXPair", "ArynXRouter", "CLFactory", "CLPool", "CLPositionManager"] as const;
 const out = new URL("../packages/contracts/out/", import.meta.url);
 const generated = new URL("../packages/shared/src/abis/", import.meta.url);
 

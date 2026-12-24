@@ -25,6 +25,7 @@ export function IndexStream({ children }: { children: ReactNode }) {
     }
     stream.addEventListener("ready", update);
     stream.addEventListener("batch", update);
+    stream.addEventListener("arbitrage", update);
     stream.addEventListener("reorg", update);
     stream.addEventListener("error", () => setOnline(false));
     return () => stream.close();
