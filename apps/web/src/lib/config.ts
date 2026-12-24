@@ -27,3 +27,5 @@ export const faucetAddress = parseContractAddress(faucetAddresses[chain.id], "fa
 export const factoryAddress = parseContractAddress(process.env.NEXT_PUBLIC_FACTORY_ADDRESS, "factory");
 export const routerAddress = parseContractAddress(process.env.NEXT_PUBLIC_ROUTER_ADDRESS, "router");
 export const factoryDeployBlock = BigInt(process.env.NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK || "0");
+
+export const indexerUrl = process.env.NEXT_PUBLIC_INDEXER_URL?.trim().replace(/\/+$/, "") || undefined;

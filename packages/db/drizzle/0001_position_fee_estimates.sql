@@ -1,0 +1,2 @@
+ALTER TABLE "lp_positions" ADD COLUMN "earned_fee0" numeric(78, 0) DEFAULT '0' NOT NULL;--> statement-breakpoint
+ALTER TABLE "lp_positions" ADD COLUMN "earned_fee1" numeric(78, 0) DEFAULT '0' NOT NULL;

@@ -1,6 +1,7 @@
 "use client";
 
 import { ArynXFactoryAbi } from "@arynx/shared/abis";
+import { poolsResponse, poolResponse } from "@arynx/shared/schemas/api";
 import { displayAmount } from "@arynx/shared/amounts";
 import Link from "next/link";
 import { useRef, useState } from "react";
@@ -10,7 +11,9 @@ import { MarketState, TransactionStatus } from "@/components/trading-controls";
 import { findPool, useMarket } from "@/hooks/market";
 import type { Asset } from "@/hooks/market";
 import { useTransaction } from "@/hooks/transaction";
-import { chain, factoryAddress } from "@/lib/config";
+import { chain, factoryAddress, indexerUrl } from "@/lib/config";
+import { PoolPriceChart } from "@/components/index-charts";
+import { formatUsd, useIndexed } from "@/hooks/indexer";
 import { History } from "@/components/history";
 
 function CreatePool({ assets }: { assets: Asset[] }) {
@@ -57,12 +60,24 @@ function CreatePool({ assets }: { assets: Asset[] }) {
 export function PoolList() {
   const market = useMarket();
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState("tvl");
+  const indexed = useIndexed("/api/pools?limit=100", poolsResponse);
+  const analytics = new Map(indexed.data?.items.map((pool) => [pool.address.toLowerCase(), pool]));
+  function metric(address: string) {
+    const row = analytics.get(address.toLowerCase());
+    return sort === "volume" ? row?.volume24hUsd : sort === "fees" ? row?.fees24hUsd : sort === "apr" ? row?.apr24h : row?.tvlUsd;
+  }
   if (!factoryAddress || market.isPending || market.isError) {
     return <MarketState configured={Boolean(factoryAddress)} loading={market.isPending} error={market.isError} />;
   }
   const needle = search.trim().toLowerCase();
   const pools = market.data?.pools.filter((pool) => `${pool.token0.symbol} ${pool.token1.symbol} ${pool.address}`
     .toLowerCase().includes(needle)) ?? [];
+  if (indexerUrl) pools.sort((a, b) => {
+    const left = BigInt(metric(a.address) ?? -1);
+    const right = BigInt(metric(b.address) ?? -1);
+    return right > left ? 1 : right < left ? -1 : a.address.localeCompare(b.address);
+  });
 
   return (
     <>
@@ -72,20 +87,32 @@ export function PoolList() {
       <div className="pool-toolbar">
         <input className="control-input" aria-label="Search pools" placeholder="Search token or pool address"
           value={search} onChange={(event) => setSearch(event.target.value)} />
-        <div className="toolbar-actions"><CreatePool assets={market.data?.assets ?? []} />
+        <div className="toolbar-actions">{indexerUrl && <label className="filter-field">Sort by <select value={sort}
+          onChange={(event) => setSort(event.target.value)}>
+          <option value="tvl">TVL</option><option value="volume">24h volume</option>
+          <option value="fees">24h fees</option><option value="apr">24h APR</option>
+        </select></label>}<CreatePool assets={market.data?.assets ?? []} />
           <Link className="button button-primary" href="/add">Add liquidity</Link>
         </div>
       </div>
       <div className="asset-panel table-scroll">
         <table>
           <thead><tr><th scope="col">Pool</th><th scope="col">Reserve 1</th><th scope="col">Reserve 2</th>
-            <th scope="col">Swap fee</th><th scope="col">Actions</th></tr></thead>
+            <th scope="col">Swap fee</th>{indexerUrl && <>
+              <th scope="col">TVL</th><th scope="col">24h volume</th><th scope="col">24h fees</th><th scope="col">APR</th>
+            </>}<th scope="col">Actions</th></tr></thead>
           <tbody>{pools.map((pool) => (
             <tr key={pool.address}>
               <th scope="row"><Link className="pool-name" href={`/pools/${pool.address}`}>{pool.token0.symbol} / {pool.token1.symbol}</Link></th>
               <td className="font-mono">{displayAmount(pool.reserve0, pool.token0.decimals)} {pool.token0.symbol}</td>
               <td className="font-mono">{displayAmount(pool.reserve1, pool.token1.decimals)} {pool.token1.symbol}</td>
               <td className="font-mono">0.30%</td>
+              {indexerUrl && <>
+                <td className="font-mono">{formatUsd(analytics.get(pool.address.toLowerCase())?.tvlUsd)}</td>
+                <td className="font-mono">{formatUsd(analytics.get(pool.address.toLowerCase())?.volume24hUsd)}</td>
+                <td className="font-mono">{formatUsd(analytics.get(pool.address.toLowerCase())?.fees24hUsd)}</td>
+                <td className="font-mono">{percent(analytics.get(pool.address.toLowerCase())?.apr24h)}</td>
+              </>}
               <td><Link href={`/swap?from=${pool.token0.address}&to=${pool.token1.address}`}>Swap</Link></td>
             </tr>
           ))}</tbody>
@@ -96,8 +123,13 @@ export function PoolList() {
   );
 }
 
+function percent(value?: string | null) {
+  return value == null ? "—" : `${displayAmount(BigInt(value) * 100n, 18, 2)}%`;
+}
+
 export function PoolDetail({ address }: { address: Address }) {
   const market = useMarket();
+  const indexed = useIndexed(`/api/pools/${address}`, poolResponse);
   if (!factoryAddress || market.isPending || market.isError) {
     return <MarketState configured={Boolean(factoryAddress)} loading={market.isPending} error={market.isError} />;
   }
@@ -120,10 +152,17 @@ export function PoolDetail({ address }: { address: Address }) {
           <div><dt>{token0.symbol}</dt><dd>{displayAmount(reserve0, token0.decimals)}</dd></div>
           <div><dt>{token1.symbol}</dt><dd>{displayAmount(reserve1, token1.decimals)}</dd></div>
           <div><dt>Swap fee</dt><dd>0.30%</dd></div>
+          {indexerUrl && <>
+            <div><dt>Value locked</dt><dd>{formatUsd(indexed.data?.tvlUsd)}</dd></div>
+            <div><dt>24h volume</dt><dd>{formatUsd(indexed.data?.volume24hUsd)}</dd></div>
+            <div><dt>24h fees</dt><dd>{formatUsd(indexed.data?.fees24hUsd)}</dd></div>
+            <div><dt>24h annualized fee yield</dt><dd>{percent(indexed.data?.apr24h)}</dd></div>
+          </>}
           {reserve0 > 0n && <div><dt>{token1.symbol} per {token0.symbol}</dt>
             <dd>{displayAmount(reserve1 * 10n ** BigInt(token0.decimals) / reserve0, token1.decimals)}</dd></div>}
         </dl>
       </div>
+      <PoolPriceChart address={pool.address} symbol0={token0.symbol} symbol1={token1.symbol} />
       <section className="history-panel" aria-label="Pool activity"><h2>Recent activity</h2><History pool={address} /></section>
     </section>
   );

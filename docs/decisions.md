@@ -53,3 +53,13 @@ The swap form prices candidate routes from real pair reserves and verifies the s
 ### Generate demo activity through the router
 
 Deploy the demo contracts with Foundry, then run `SeedDemo.s.sol` to fund six pools and send trades. The seed skips pools that already have liquidity when retried. The export script reads successful Foundry receipts to produce the configured addresses and factory block for that chain.
+
+## Phase 6
+
+### Persist raw chain events with their projection
+
+Bun's PostgreSQL connection driver serves the Drizzle database layer. The worker saves each block batch, its raw event journal, derived records, and a cursor in one transaction. On a reorg it removes the orphaned journal suffix and rebuilds the chain's derived data against the remaining history. The current replay cost grows with indexed events. The integration test compares that rebuild to indexing the replacement history into a new database. [Drizzle PostgreSQL drivers](https://orm.drizzle.team/docs/get-started-postgresql)
+
+### Use anchored testnet prices and preserve gaps
+
+The indexer values tUSDC at one testnet dollar and chooses deep, available liquidity paths for other assets within two hops. Amounts and unit prices remain exact integers until the frontend hands normalized values to the chart renderer. Pool snapshots and candles reflect indexed activity. A live notification tells the frontend to refresh, and polling takes over if the stream disconnects. [Hono streaming](https://hono.dev/docs/helpers/streaming), [TradingView Lightweight Charts](https://tradingview.github.io/lightweight-charts/docs/series-types)

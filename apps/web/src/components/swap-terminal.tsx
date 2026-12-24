@@ -9,7 +9,8 @@ import { erc20Abi, formatUnits, maxUint256 } from "viem";
 import type { Address } from "viem";
 import { usePublicClient, useWriteContract } from "wagmi";
 import { AmountPanel, MarketState, TokenPicker, TransactionStatus } from "@/components/trading-controls";
-import { bestRoute, useMarket, useWalletToken } from "@/hooks/market";
+import { PoolPriceChart } from "@/components/index-charts";
+import { bestRoute, findPool, useMarket, useWalletToken } from "@/hooks/market";
 import type { Asset } from "@/hooks/market";
 import { useTransaction } from "@/hooks/transaction";
 import { chain, factoryAddress, routerAddress } from "@/lib/config";
@@ -47,6 +48,7 @@ export function SwapTerminal({ from, to }: { from?: string; to?: string }) {
   const output = assets.find((asset) => asset.address.toLowerCase() === tokenOut?.toLowerCase()) ??
     assets.find((asset) => asset.symbol === "tWETH" && asset.address !== input?.address) ??
     assets.find((asset) => asset.address !== input?.address);
+  const chartPool = findPool(market.data?.pools ?? [], input?.address, output?.address);
   const walletIn = useWalletToken(input?.address);
   const walletOut = useWalletToken(output?.address);
   const writtenAmount = input ? parseTokenAmount(amount, input.decimals) : undefined;
@@ -142,6 +144,7 @@ export function SwapTerminal({ from, to }: { from?: string; to?: string }) {
   }
 
   return (
+    <>
     <div className="terminal-layout">
       <section className="trade-card" aria-label="Swap form">
         <div className="section-head"><h2>{input && output ? `${input.symbol} / ${output.symbol}` : "Swap tokens"}</h2>
@@ -206,5 +209,8 @@ export function SwapTerminal({ from, to }: { from?: string; to?: string }) {
         ) : <p className="muted">{quote.isFetching ? "Checking the route on chain…" : "Enter an amount to see the route and minimum received."}</p>}
       </aside>
     </div>
+    {chartPool && <PoolPriceChart key={chartPool.address} address={chartPool.address}
+      symbol0={chartPool.token0.symbol} symbol1={chartPool.token1.symbol} />}
+    </>
   );
 }

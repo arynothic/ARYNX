@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { ArynXRouterAbi } from "@arynx/shared/abis";
 import { displayAmount } from "@arynx/shared/amounts";
+import { positionsResponse } from "@arynx/shared/schemas/api";
+import type { IndexedPosition } from "@arynx/shared/schemas/api";
 import { calculateMinimumReceived, estimateUnderlyingFromLp, pendingProtocolShares } from "@arynx/shared/math/v2";
 import { useState } from "react";
 import { erc20Abi } from "viem";
@@ -12,9 +14,10 @@ import { walletPreferences } from "@/components/liquidity";
 import { useMarket, useWalletToken } from "@/hooks/market";
 import type { Pool } from "@/hooks/market";
 import { useTransaction } from "@/hooks/transaction";
+import { formatUsd, useIndexed } from "@/hooks/indexer";
 import { chain, factoryAddress, routerAddress } from "@/lib/config";
 
-function PositionRow({ pool, feeOn }: { pool: Pool; feeOn: boolean }) {
+function PositionRow({ pool, feeOn, analytics }: { pool: Pool; feeOn: boolean; analytics?: IndexedPosition }) {
   const position = useWalletToken(pool.address);
   const tx = useTransaction();
   const client = usePublicClient({ chainId: chain.id });
@@ -64,6 +67,14 @@ function PositionRow({ pool, feeOn }: { pool: Pool; feeOn: boolean }) {
         <div><dt>LP shares</dt><dd>{displayAmount(shares, 18, 9)}</dd></div>
         <div><dt>Estimated underlying</dt><dd>{displayAmount(balance0, pool.token0.decimals)} {pool.token0.symbol}
           {" + "}{displayAmount(balance1, pool.token1.decimals)} {pool.token1.symbol}</dd></div>
+        {analytics && <>
+          <div><dt>Indexed deposit value</dt><dd>{formatUsd(analytics.entryUsd)}</dd></div>
+          <div><dt>Current testnet value</dt><dd>{formatUsd(analytics.currentUsd)}</dd></div>
+          <div><dt>Value versus holding</dt><dd>{analytics.valueChangeVsHold === null ? "—" :
+            `${displayAmount(BigInt(analytics.valueChangeVsHold) * 100n, 18, 3)}%`}</dd></div>
+          <div><dt>Estimated earned fees</dt><dd>{displayAmount(BigInt(analytics.earnedFee0), pool.token0.decimals, 8)} {pool.token0.symbol}
+            {" + "}{displayAmount(BigInt(analytics.earnedFee1), pool.token1.decimals, 8)} {pool.token1.symbol}</dd></div>
+        </>}
       </dl>
       <div className="position-actions">
         <Link className="button button-secondary" href={`/add?from=${pool.token0.address}&to=${pool.token1.address}`}>Add liquidity</Link>
@@ -94,13 +105,15 @@ function PositionRow({ pool, feeOn }: { pool: Pool; feeOn: boolean }) {
 export function Positions() {
   const market = useMarket();
   const { address } = useAccount();
+  const indexed = useIndexed(`/api/positions/${address}`, positionsResponse, Boolean(address));
   if (!factoryAddress || !routerAddress || market.isPending || market.isError) {
     return <MarketState configured={Boolean(factoryAddress && routerAddress)} loading={market.isPending} error={market.isError} />;
   }
   if (!address) return <p className="empty-state">Connect your wallet to see your liquidity positions.</p>;
   return (
     <div className="position-list" key={address}>
-      {market.data?.pools.map((pool) => <PositionRow key={pool.address} pool={pool} feeOn={market.data?.feeOn ?? false} />)}
+      {market.data?.pools.map((pool) => <PositionRow key={pool.address} pool={pool} feeOn={market.data?.feeOn ?? false}
+        analytics={indexed.data?.find((position) => position.poolAddress === pool.address.toLowerCase())} />)}
       <p className="empty-state no-positions">You have no liquidity positions. <Link href="/add">Add liquidity</Link></p>
     </div>
   );

@@ -10,7 +10,7 @@ ArynX is a testnet decentralized exchange project. The application starts with f
 | 3. Router and swaps | All 31 Foundry tests pass, including two suites of 512 fuzz cases. Factory and router deployed on Anvil. |
 | 4. Liquidity accounting and invariants | 33 tests passed. Stateful LP checks completed 32,768 calls with zero reverts. |
 | 5. Core frontend | Live V2 screens and shared math. Swap, deposit, and withdrawal verified on Anvil. |
-| 6. Indexer and protocol analytics | Planned |
+| 6. Indexer and protocol analytics | PostgreSQL replay and reorg recovery passed. Indexed charts, trades, and live updates verified on Anvil. |
 | 7. Security review and testnet deployment | Planned |
 | 8. Concentrated liquidity, arbitrage monitoring, IL calculator | Planned |
 
@@ -46,7 +46,7 @@ cp -n apps/web/.env.example apps/web/.env.local
 
 Set `NEXT_PUBLIC_ANVIL_FAUCET_ADDRESS` in `apps/web/.env.local` to the deployed `TestFaucet` address. Start the web app with `pnpm dev` and open [the faucet](http://localhost:3000/faucet). For the complete wallet walkthrough, including funding a wallet without importing a development key, see the [Phase 1 runbook](docs/phase-1.md). PostgreSQL is configured for the future indexer and isn’t needed to claim tokens.
 
-To open the swap terminal and pool explorer, [seed the V2 markets on Anvil](docs/phase-5.md). The seed sends liquidity deposits and swaps through the deployed contracts.
+To open the swap terminal and pool explorer, [seed the V2 markets on Anvil](docs/phase-5.md). The seed sends liquidity deposits and swaps through the deployed contracts. To load historical charts, [start PostgreSQL and the indexer](docs/phase-6.md).
 
 ## Documentation
 
@@ -54,5 +54,6 @@ To open the swap terminal and pool explorer, [seed the V2 markets on Anvil](docs
 - [Architecture decisions](docs/decisions.md) explains the choices behind Bun, pnpm, Foundry, and the Phase 1 design.
 - [Phase 1 runbook](docs/phase-1.md) contains local setup, configuration, and verification evidence.
 - [Phase 5 runbook](docs/phase-5.md) covers deployment export, V2 market seeding, and the browser wallet flow.
+- [Indexer runbook](docs/phase-6.md) and [REST API](docs/api.md) describe local analytics setup, recovery, and query formats.
 - [AMM math](docs/amm-math.md) explains V2 pricing, liquidity shares, and the time-weighted price.
 - [Foundry gas snapshot](packages/contracts/.gas-snapshot) records the Phase 4 test measurements.

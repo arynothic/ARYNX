@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 const routes = [
   ["/swap", "Swap"], ["/pools", "Pools"], ["/add", "Add liquidity"],
-  ["/positions", "Positions"], ["/history", "History"], ["/faucet", "Faucet"],
+  ["/positions", "Positions"], ["/analytics", "Analytics"], ["/history", "History"], ["/faucet", "Faucet"],
 ] as const;
 
 export function Navigation() {

@@ -2,6 +2,7 @@
 
 import { ArynXPairAbi } from "@arynx/shared/abis";
 import { displayAmount } from "@arynx/shared/amounts";
+import { activityResponse } from "@arynx/shared/schemas/api";
 import { explorerTransactionUrl } from "@arynx/shared/chains";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
@@ -9,9 +10,10 @@ import { useState } from "react";
 import type { Address, Hash } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
 import { MarketState } from "@/components/trading-controls";
+import { useIndexed } from "@/hooks/indexer";
 import { useMarket } from "@/hooks/market";
 import type { Pool } from "@/hooks/market";
-import { chain, factoryAddress, factoryDeployBlock } from "@/lib/config";
+import { chain, factoryAddress, factoryDeployBlock, indexerUrl } from "@/lib/config";
 
 type Activity = {
   kind: "Swap" | "Add liquidity" | "Remove liquidity";
@@ -51,14 +53,37 @@ export function History({ pool }: { pool?: Address }) {
   const [walletOnly, setWalletOnly] = useState(false);
   const [kind, setKind] = useState<Activity["kind"] | "all">("all");
   const [page, setPage] = useState(0);
+  const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
+  const [poolFilter, setPoolFilter] = useState("");
+  const [tokenFilter, setTokenFilter] = useState("");
+  const [since, setSince] = useState("");
+  const [until, setUntil] = useState("");
+
+  function resetPage() {
+    setPage(0);
+    setCursors([undefined]);
+  }
+
 
   const pools = market.data?.pools ?? [];
   const poolByAddress = new Map(pools.map((entry) => [entry.address.toLowerCase(), entry]));
   const addresses = pool && poolByAddress.has(pool.toLowerCase()) ? [pool] : pool ? [] : pools.map((entry) => entry.address);
   const blockNumber = market.data?.blockNumber;
+  const filters = new URLSearchParams({ type: ({
+    all: "all", Swap: "swap", "Add liquidity": "mint", "Remove liquidity": "burn",
+  } as const)[kind], limit: "15" });
+  if (walletOnly && account) filters.set("wallet", account);
+  if (pool || poolFilter) filters.set("pool", pool ?? poolFilter);
+  if (tokenFilter) filters.set("token", tokenFilter);
+  if (since) filters.set("from", Math.floor(Date.parse(since) / 1_000).toString());
+  if (until) filters.set("to", Math.floor(Date.parse(until) / 1_000 + 86_399).toString());
+  const next = cursors[page];
+  if (next) filters.set("cursor", next);
+  const feed = useIndexed(`/api/transactions?${filters.toString()}`, activityResponse, !walletOnly || Boolean(account));
+
   const query = useQuery({
     queryKey: ["history", chain.id, pool, addresses, walletOnly ? account : "protocol"],
-    enabled: Boolean(client && addresses.length && blockNumber !== undefined && (!walletOnly || account)),
+    enabled: !indexerUrl && Boolean(client && addresses.length && blockNumber !== undefined && (!walletOnly || account)),
     staleTime: 6_000,
     refetchInterval: 10_000,
     queryFn: async () => {
@@ -105,27 +130,57 @@ export function History({ pool }: { pool?: Address }) {
     return <MarketState configured={Boolean(factoryAddress)} loading={market.isPending} error={market.isError} />;
   }
 
-  const rows = query.data?.filter((activity) => kind === "all" || kind === activity.kind) ?? [];
-  const activePage = Math.min(page, Math.max(0, Math.ceil(rows.length / 15) - 1));
-  const visible = rows.slice(activePage * 15, (activePage + 1) * 15);
+  const indexedRows = feed.data?.items.flatMap((item): Activity[] => {
+    if (item.kind === "collect") return [];
+    return [{
+      kind: item.kind === "swap" ? "Swap" : item.kind === "mint" ? "Add liquidity" : "Remove liquidity",
+      address: item.poolAddress, to: item.recipient, hash: item.txHash, block: BigInt(item.blockNumber),
+      index: item.logIndex, amount0: BigInt(item.amount0), amount1: BigInt(item.amount1),
+    }];
+  }) ?? [];
+  const rows = indexerUrl ? indexedRows : query.data?.filter((activity) => kind === "all" || kind === activity.kind) ?? [];
+  const activePage = indexerUrl ? page : Math.min(page, Math.max(0, Math.ceil(rows.length / 15) - 1));
+  const visible = indexerUrl ? rows : rows.slice(activePage * 15, (activePage + 1) * 15);
+  const hasNext = indexerUrl ? Boolean(feed.data?.nextCursor) : (activePage + 1) * 15 < rows.length;
+  const failed = indexerUrl ? feed.isError : query.isError;
+  const loading = indexerUrl ? feed.isPending : query.isFetching && query.data === undefined;
   const message = walletOnly && !account ? "Connect your wallet to see your transactions." :
-    query.isError ? "Could not read activity from the chain RPC." :
-    query.isFetching && query.data === undefined ? "Reading recent transactions…" : "No matching transactions in recent blocks.";
+    failed ? "Could not read transaction history." :
+    loading ? "Reading transactions…" : "No matching transactions.";
 
   return (
     <>
       <div className="pool-toolbar">
         {!pool && <div className="preset-row" aria-label="History view">
           <button className="button button-secondary" type="button" aria-pressed={!walletOnly}
-            onClick={() => { setWalletOnly(false); setPage(0); }}>Protocol feed</button>
+            onClick={() => { setWalletOnly(false); resetPage(); }}>Protocol feed</button>
           <button className="button button-secondary" type="button" aria-pressed={walletOnly}
-            onClick={() => { setWalletOnly(true); setPage(0); }}>My wallet</button>
+            onClick={() => { setWalletOnly(true); resetPage(); }}>My wallet</button>
         </div>}
         <label className="filter-field history-select">Type <select value={kind} onChange={(event) => {
           const value = event.target.value;
           if (value === "all" || value === "Swap" || value === "Add liquidity" || value === "Remove liquidity") setKind(value);
-          setPage(0);
+          resetPage();
         }}><option value="all">All</option><option>Swap</option><option>Add liquidity</option><option>Remove liquidity</option></select></label>
+        {indexerUrl && <details className="history-filters">
+          <summary className="button button-secondary">More filters</summary>
+          <div className="history-filter-body">
+            {!pool && <label className="filter-field">Pool <select value={poolFilter}
+              onChange={(event) => { setPoolFilter(event.target.value); resetPage(); }}>
+              <option value="">All pools</option>
+              {pools.map((entry) => <option key={entry.address} value={entry.address}>{entry.token0.symbol} / {entry.token1.symbol}</option>)}
+            </select></label>}
+            <label className="filter-field">Token <select value={tokenFilter}
+              onChange={(event) => { setTokenFilter(event.target.value); resetPage(); }}>
+              <option value="">All tokens</option>
+              {market.data?.assets.map((asset) => <option key={asset.address} value={asset.address}>{asset.symbol}</option>)}
+            </select></label>
+            <label className="filter-field">From <input className="control-input" type="date" value={since}
+              onChange={(event) => { setSince(event.target.value); resetPage(); }} /></label>
+            <label className="filter-field">Through <input className="control-input" type="date" value={until}
+              onChange={(event) => { setUntil(event.target.value); resetPage(); }} /></label>
+          </div>
+        </details>}
         <button className="button button-secondary" type="button" disabled={!rows.length} onClick={() => csvExport(rows, poolByAddress)}>
           Export CSV
         </button>
@@ -148,13 +203,15 @@ export function History({ pool }: { pool?: Address }) {
             </tr>;
           })}</tbody>
         </table>
-        {visible.length === 0 && <p className="empty-state" role={query.isError ? "alert" : "status"}>{message}</p>}
+        {visible.length === 0 && <p className="empty-state" role={failed ? "alert" : "status"}>{message}</p>}
       </div>
-      {rows.length > 15 && <div className="pagination">
+      {(activePage > 0 || hasNext) && <div className="pagination">
         <button className="button button-secondary" type="button" disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>Previous</button>
-        <span className="font-mono">Page {activePage + 1} of {Math.ceil(rows.length / 15)}</span>
-        <button className="button button-secondary" type="button" disabled={(activePage + 1) * 15 >= rows.length}
-          onClick={() => setPage(activePage + 1)}>Next</button>
+        <span className="font-mono">Page {activePage + 1}</span>
+        <button className="button button-secondary" type="button" disabled={!hasNext} onClick={() => {
+          if (indexerUrl) setCursors([...cursors.slice(0, activePage + 1), feed.data?.nextCursor ?? undefined]);
+          setPage(activePage + 1);
+        }}>Next</button>
       </div>}
     </>
   );

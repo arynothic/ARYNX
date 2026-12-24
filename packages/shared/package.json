@@ -7,13 +7,15 @@
     "./amounts": "./src/amounts.ts",
     "./chains": "./src/chains.ts",
     "./addresses": "./src/addresses.ts",
-    "./math/v2": "./src/math/v2.ts"
+    "./math/v2": "./src/math/v2.ts",
+    "./schemas/api": "./src/schemas/api.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "bun test"
   },
   "dependencies": {
-    "viem": "2.58.13"
+    "viem": "2.58.13",
+    "zod": "4.6.7"
   }
 }

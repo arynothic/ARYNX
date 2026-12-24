@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { anvil, baseSepolia } from "viem/chains";
 import { http, createConfig, WagmiProvider } from "wagmi";
 import { injected } from "wagmi/connectors";
+import { IndexStream } from "@/hooks/indexer";
 import { chain, rpcUrl, walletConnectId } from "@/lib/config";
 
 const config = createConfig({
@@ -37,7 +38,7 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <WagmiProvider config={config}>
       <QueryClientProvider client={queryClient}>
-        {walletConnectId ? <RainbowKitProvider theme={theme}>{children}</RainbowKitProvider> : children}
+        <IndexStream>{walletConnectId ? <RainbowKitProvider theme={theme}>{children}</RainbowKitProvider> : children}</IndexStream>
       </QueryClientProvider>
     </WagmiProvider>
   );

@@ -143,3 +143,20 @@ tbody th { font-weight: 600; }
   .terminal-layout { grid-template-columns: 1fr; }
   .page-intro.row-between { flex-wrap: wrap; }
 }
+
+.price-card { margin-block: 1rem; }
+.chart-surface { height: clamp(15rem, 35vh, 24rem); min-width: 0; margin-top: .6rem; }
+.chart-caption, .price-readout { color: var(--muted); font-size: .78rem; margin-top: .45rem; }
+.analytics-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); border: 1px solid var(--line); border-radius: .55rem; background: var(--surface); margin-bottom: 1rem; }
+.analytics-metrics > div { padding: .8rem 1rem; }
+.analytics-metrics dt { color: var(--muted); font-size: .81rem; }
+.analytics-metrics dd { margin-top: .4rem; font: clamp(1rem, 2vw, 1.3rem) ui-monospace, monospace; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.analytics-tables { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 1rem; }
+.analytics-tables h2 { padding: .85rem 1rem; font-weight: 650; }
+@media (max-width: 48rem) {
+  .analytics-tables { grid-template-columns: 1fr; }
+  .price-card .section-head { align-items: flex-start; flex-wrap: wrap; }
+}
+
+.history-filters { position: relative; z-index: 1; }
+.history-filter-body { position: absolute; top: calc(100% + .3rem); right: 0; width: min(20rem, 85vw); display: grid; gap: .5rem; padding: .75rem; background: var(--raised); border: 1px solid var(--line); border-radius: .45rem; }

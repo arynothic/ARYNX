@@ -13,7 +13,7 @@
     "test:contracts": "cd packages/contracts && forge test --root .",
     "contracts:sync": "bun scripts/sync-abis.ts",
     "contracts:addresses": "bun scripts/export-addresses.ts",
-    "test": "pnpm --filter @arynx/shared test"
+    "test": "pnpm -r test"
   },
   "pnpm": {
     "overrides": {
