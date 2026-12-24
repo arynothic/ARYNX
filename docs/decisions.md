@@ -31,3 +31,9 @@ The factory sorts token addresses and uses the sorted pair as the CREATE2 salt. 
 ### Use a fixed trade fee and opt-in protocol fee
 
 Swaps pay 30 basis points into pool balances. The factory starts with protocol fees disabled. The fee setter can set a recipient to collect a share of liquidity growth and can hand its role to a successor who explicitly accepts. The pair mints any protocol shares at the next mint or burn and uses an OpenZeppelin reentrancy guard for state-changing pool operations. `SafeERC20` accepts legacy tokens whose transfer functions have no return value. [V2 fee design](https://developers.uniswap.org/docs/get-started/concepts/fees), [OpenZeppelin SafeERC20](https://docs.openzeppelin.com/contracts/5.x/api/token/erc20#SafeERC20)
+
+## Phase 3
+
+### Keep execution atomic in the router
+
+The router uses factory addresses and reads the reserves to quote each hop. It checks the deadline and the trader's minimum output or maximum input in the same transaction as settlement. It creates missing pools during an initial deposit, chooses proportional amounts for existing pools, and refunds unused ETH. The WETH contract handles wrapping and unwrapping. The quote and liquidity minima assume standard token balance behavior, including legacy tokens with no return value. Transfer-tax and rebasing tokens require separate quote and accounting rules.

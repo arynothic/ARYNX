@@ -62,7 +62,7 @@ flowchart LR
 
 ### On-chain execution
 
-The V2 factory creates one pair per token combination and keeps a registry. A pair holds the reserves and enforces the fee-adjusted constant-product invariant on each swap. Liquidity providers receive fungible shares proportional to their stake. The Phase 3 router will compute routes and enforce the user's slippage limits and deadline. See the [AMM math guide](amm-math.md) for a worked swap and the liquidity formulas.
+The V2 factory creates one pair per token combination and keeps a registry. A pair holds the reserves and enforces the fee-adjusted constant-product invariant on each swap. Liquidity providers receive fungible shares proportional to their stake. The router quotes and executes a user-supplied path, forwards outputs to the next pool, and enforces the user's slippage limits and deadline. It wraps or unwraps native ETH at the start or end of the path. See the [AMM math guide](amm-math.md) for a worked swap and the liquidity formulas.
 
 A concentrated-liquidity pool will activate liquidity only across the selected range. Its ticks are boundaries where active liquidity changes, and its fixed-point price and fee accumulators support accurate accounting across those changes. The position manager represents each user position as an NFT because positions can have distinct ranges and balances.
 

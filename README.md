@@ -7,7 +7,7 @@ ArynX is a testnet decentralized exchange project. The application starts with f
 | 0. Environment | Foundry, Bun, Node, pnpm, Git, and the Docker daemon are available. Optional Slither is absent. |
 | 1. Foundation | Build, contract tests, and the Anvil wallet gate passed. |
 | 2. V2 factory and pair | Deterministic factory, LP shares, swaps, fees, and TWAP. All 20 contract tests pass. |
-| 3. Router and swaps | Planned |
+| 3. Router and swaps | All 31 Foundry tests pass, including two suites of 512 fuzz cases. Factory and router deployed on Anvil. |
 | 4. Liquidity accounting and invariants | Planned |
 | 5. Core frontend | Planned |
 | 6. Indexer and protocol analytics | Planned |
@@ -33,7 +33,7 @@ Start Anvil in a separate terminal. The two-second block interval lets the fauce
 anvil --host 127.0.0.1 --chain-id 31337 --block-time 2
 ```
 
-Deploy to Anvil using its first unlocked account. The script prints the addresses for the faucet and wrapped ETH.
+Deploy to Anvil using its first unlocked account. The script prints the addresses for the faucet, wrapped ETH, V2 factory, and router.
 
 ```bash
 export ARYNX_ANVIL_RPC=http://127.0.0.1:8545

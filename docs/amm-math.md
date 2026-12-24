@@ -10,6 +10,8 @@ dy = floor(dx × 9970 × y / (x × 10000 + dx × 9970))
 
 For example, a swap of `50,000` raw units into reserves of `1,000,000` and `2,000,000` returns `94,965` raw units. The pair checks the product after subtracting the scaled fee from each input balance. Sending one more output unit fails that check. The actual reserves include the fees and become `1,050,000` and `1,905,035`. Display prices account for the decimals of both assets. [V2 swap fees](https://developers.uniswap.org/docs/get-started/concepts/fees)
 
+For an exact output, the router works backward from `dy` and computes `floor(x × dy × 10000 / ((y - dy) × 9970)) + 1`. On a multi-hop path the output of each pool becomes the input of the next. Exact input quotes start at the first pool and exact output quotes start at the last. Each pool occurs once in a path so the router can price each hop using that pool's current reserves.
+
 ## Liquidity and fees
 
 The first deposit issues `floor(sqrt(dx × dy))` shares. It locks the first `1,000` raw shares at `0x000000000000000000000000000000000000dEaD`. A later deposit gets the smaller of `floor(dx × supply / x)` and `floor(dy × supply / y)`. Burning shares returns the holder's portion of the current token balances. This includes trade fees and rounds each output down to a whole raw unit.

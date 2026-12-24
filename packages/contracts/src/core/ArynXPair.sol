@@ -9,6 +9,9 @@ import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {ArynXERC20} from "./ArynXERC20.sol";
 import {UQ112x112} from "./UQ112x112.sol";
 
+uint256 constant V2_BPS = 10_000;
+uint256 constant V2_FEE_BPS = 30;
+
 interface IArynXFeeRecipient {
     function feeTo() external view returns (address);
 }
@@ -42,8 +45,7 @@ contract ArynXPair is ArynXERC20, ReentrancyGuard {
 
     uint256 public constant MINIMUM_LIQUIDITY = 1_000;
     address public constant LOCKED_LIQUIDITY_RECIPIENT = address(0xdEaD);
-    uint256 public constant FEE_BPS = 30;
-    uint256 private constant BPS = 10_000;
+    uint256 public constant FEE_BPS = V2_FEE_BPS;
 
     address public immutable factory;
     address public immutable token0;
@@ -131,9 +133,9 @@ contract ArynXPair is ArynXERC20, ReentrancyGuard {
         uint256 amount1In = _amountIn(balance1, _reserve1 - amount1Out);
         if (amount0In == 0 && amount1In == 0) revert InsufficientInput();
 
-        uint256 adjusted0 = uint256(balance0) * BPS - amount0In * FEE_BPS;
-        uint256 adjusted1 = uint256(balance1) * BPS - amount1In * FEE_BPS;
-        if (adjusted0 * adjusted1 < uint256(_reserve0) * _reserve1 * BPS ** 2) revert InvariantViolation();
+        uint256 adjusted0 = uint256(balance0) * V2_BPS - amount0In * V2_FEE_BPS;
+        uint256 adjusted1 = uint256(balance1) * V2_BPS - amount1In * V2_FEE_BPS;
+        if (adjusted0 * adjusted1 < uint256(_reserve0) * _reserve1 * V2_BPS ** 2) revert InvariantViolation();
 
         _update(balance0, balance1);
         emit Swap(msg.sender, to, amount0In, amount1In, amount0Out, amount1Out);
