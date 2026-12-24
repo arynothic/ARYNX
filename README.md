@@ -1,0 +1,53 @@
+# ArynX
+
+ArynX is a testnet decentralized exchange project. The application starts with five test assets, a faucet, and wrapped ETH on a local Ethereum network. The [architecture guide](docs/architecture.md) explains the implemented foundation and how the two AMM engines, event indexer, and analytics will fit together.
+
+| Phase | Status |
+| --- | --- |
+| 0. Environment | Foundry, Bun, Node, pnpm, Git, and the Docker daemon are available. Optional Slither is absent. |
+| 1. Foundation | Build, contract tests, and the Anvil wallet gate passed. |
+| 2. V2 factory and pair | Planned |
+| 3. Router and swaps | Planned |
+| 4. Liquidity accounting and invariants | Planned |
+| 5. Core frontend | Planned |
+| 6. Indexer and protocol analytics | Planned |
+| 7. Security review and testnet deployment | Planned |
+| 8. Concentrated liquidity, arbitrage monitoring, IL calculator | Planned |
+
+## Run the Phase 1 foundation
+
+Use Node 22 or newer for pnpm, pnpm 9.15.9 for installs, Bun 1.4 or newer for the app, and the Ethereum [Foundry toolchain](https://getfoundry.sh/introduction/installation). The deployment commands use Anvil's accounts on your machine. Keep Anvil bound to loopback.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --filter @arynx/contracts deps
+(cd packages/contracts && forge build --root . && forge test --root .)
+pnpm contracts:sync
+pnpm typecheck
+pnpm build
+```
+
+Start Anvil in a separate terminal. The two-second block interval lets the faucet countdown advance even when nobody sends a transaction.
+
+```bash
+anvil --host 127.0.0.1 --chain-id 31337 --block-time 2
+```
+
+Deploy to Anvil using its first unlocked account. The script prints the addresses for the faucet and wrapped ETH.
+
+```bash
+export ARYNX_ANVIL_RPC=http://127.0.0.1:8545
+ARYNX_ANVIL_ACCOUNT=$(cast rpc eth_accounts --rpc-url "$ARYNX_ANVIL_RPC" | bun -e 'console.log((await Bun.stdin.json())[0])')
+(cd packages/contracts && forge script --root . script/Deploy.s.sol:Deploy \
+  --sig 'run(address)' "$ARYNX_ANVIL_ACCOUNT" \
+  --rpc-url "$ARYNX_ANVIL_RPC" --sender "$ARYNX_ANVIL_ACCOUNT" --unlocked --broadcast)
+cp -n apps/web/.env.example apps/web/.env.local
+```
+
+Set `NEXT_PUBLIC_ANVIL_FAUCET_ADDRESS` in `apps/web/.env.local` to the deployed `TestFaucet` address. Start the web app with `pnpm dev` and open [the faucet](http://localhost:3000/faucet). For the complete wallet walkthrough, including funding a wallet without importing a development key, see the [Phase 1 runbook](docs/phase-1.md). PostgreSQL is configured for the future indexer and isn’t needed to claim tokens.
+
+## Documentation
+
+- [Architecture](docs/architecture.md) explains components, signing, indexing and reorgs, and where each kind of data comes from.
+- [Architecture decisions](docs/decisions.md) explains the choices behind Bun, pnpm, Foundry, and the Phase 1 design.
+- [Phase 1 runbook](docs/phase-1.md) contains local setup, configuration, and verification evidence.

@@ -1,0 +1,16 @@
+{
+  "name": "@arynx/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./abis": "./src/abis/index.ts",
+    "./amounts": "./src/amounts.ts",
+    "./chains": "./src/chains.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "viem": "2.58.13"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "arynx",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22",
+    "bun": ">=1.4"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @arynx/web dev",
+    "build": "pnpm --filter @arynx/web build",
+    "typecheck": "pnpm -r typecheck",
+    "test:contracts": "cd packages/contracts && forge test --root .",
+    "contracts:sync": "bun scripts/sync-abis.ts"
+  },
+  "pnpm": {
+    "overrides": {
+      "abitype@1.0.8": "1.2.3",
+      "valtio@1.13.2>use-sync-external-store": "1.4.0"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "5.9.3"
+  }
+}

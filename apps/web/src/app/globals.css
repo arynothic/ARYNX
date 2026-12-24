@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --background: #11161d;
+  --surface: #171e27;
+  --raised: #202a36;
+  --line: #334252;
+  --ink: #ecf2f7;
+  --muted: #adbdcc;
+  --accent: #83d8d9;
+  --warning: #ffd18c;
+  --error: #ffb4b0;
+}
+
+body {
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--ink);
+  font-family: "Inter", system-ui, sans-serif;
+}
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+button:not(:disabled), summary { cursor: pointer; }
+.font-mono { font-variant-numeric: tabular-nums; }
+.shell { width: min(100% - 2rem, 68rem); margin-inline: auto; }
+.site-header { border-bottom: 1px solid var(--line); background: var(--surface); }
+.header-inner { min-height: 4.25rem; display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; }
+.wordmark { font-size: 1.25rem; font-weight: 760; letter-spacing: -0.055em; }
+.wordmark span { color: var(--accent); }
+.nav-link { color: var(--muted); font-size: 0.875rem; }
+.nav-link:hover { color: var(--ink); }
+.chain-label { color: var(--muted); font-size: 0.8125rem; white-space: nowrap; }
+.main-shell { padding-block: clamp(2.5rem, 8vw, 5.5rem); }
+.page-intro { margin-bottom: 2rem; }
+.page-intro h1 { font-size: clamp(2rem, 5vw, 3.5rem); font-weight: 640; letter-spacing: -0.055em; line-height: 1.08; }
+.page-intro p { margin-top: 0.75rem; color: var(--muted); max-width: 48ch; }
+
+.asset-panel { border: 1px solid var(--line); background: var(--surface); border-radius: 0.75rem; overflow: hidden; }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.875rem; }
+thead { background: var(--raised); color: var(--muted); }
+th, td { padding: 0.875rem 1.25rem; vertical-align: middle; white-space: nowrap; }
+thead th { font-weight: 600; }
+tbody tr { border-top: 1px solid var(--line); }
+tbody th { font-weight: 600; }
+.asset-name { display: flex; align-items: center; gap: 0.625rem; }
+.asset-monogram { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 0.375rem; background: var(--raised); color: var(--accent); }
+.panel-footer { border-top: 1px solid var(--line); padding: 0.875rem 1.25rem; color: var(--muted); font-size: 0.8125rem; }
+.empty-state { padding: 2rem 1.25rem; color: var(--muted); }
+.empty-state h2 { color: var(--ink); font-weight: 630; margin-bottom: 0.375rem; }
+.button { display: inline-flex; justify-content: center; align-items: center; min-height: 2.5rem; padding: 0.375rem 0.75rem; border-radius: 0.375rem; font-size: 0.8125rem; font-weight: 650; white-space: nowrap; }
+.button-primary { background: var(--accent); color: #102527; border: 1px solid transparent; }
+.button-secondary { border: 1px solid var(--line); background: var(--surface); }
+.button-secondary:hover:not(:disabled) { background: var(--raised); }
+.button:disabled { color: var(--muted); opacity: 0.66; }
+.wallet-menu { position: relative; }
+.wallet-menu summary::marker { content: ""; }
+.wallet-menu-body { position: absolute; z-index: 2; inset: calc(100% + 0.5rem) 0 auto auto; display: grid; gap: 0.625rem; width: min(17rem, 85vw); padding: 0.875rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--raised); }
+.wallet-menu-body p { font-size: 0.8125rem; color: var(--muted); }
+.network-warning { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1.5rem; padding: 0.75rem; border: 1px solid #76593c; border-radius: 0.5rem; color: var(--warning); }
+.error-message, .wallet-menu-body .error-message { color: var(--error); }
+.claim-status, .transaction-link, .transaction-hash { display: block; margin-top: 0.375rem; max-width: 19rem; white-space: normal; font-size: 0.75rem; }
+.transaction-link { color: var(--accent); text-decoration: underline; }
+.transaction-hash { color: var(--muted); }
+.transaction-hash code { overflow-wrap: anywhere; }
+.skip-link { position: absolute; inset: 0 auto auto 0; transform: translateY(-120%); z-index: 20; padding: 0.75rem; background: var(--accent); color: #102527; }
+.skip-link:focus { transform: translateY(0); }
+@media (max-width: 36rem) {
+  .chain-label { display: none; }
+  th, td { padding-inline: 0.625rem; }
+  .asset-name { gap: 0.375rem; }
+}
